@@ -16,7 +16,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "FinControl Pro - Controle Financeiro Pessoal",
-  description: "Gerencie suas finanças, despesas e investimentos em um só lugar. Dados armazenados localmente no seu navegador.",
+  description: "Gerencie suas finanças, despesas e investimentos em um só lugar. Acesse de qualquer dispositivo com sua conta Google.",
 };
 
 export default function RootLayout({

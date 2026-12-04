@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
-import { Plus, LayoutDashboard, ArrowRightLeft, TrendingUp, FolderKanban, Settings } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import type { User } from '@supabase/supabase-js';
+import { Plus, LayoutDashboard, ArrowRightLeft, TrendingUp, FolderKanban, Settings, LogOut, Loader2 } from 'lucide-react';
 import Image from 'next/image';
 import { Button } from '@/components/ui/button';
 import { NavButton } from '@/components/NavButton';
@@ -18,18 +19,113 @@ import { usePeriodFilter } from '@/hooks/usePeriodFilter';
 import { useToast } from '@/contexts/ToastContext';
 import { DEFAULT_PERIOD } from '@/lib/period';
 import { Transaction, Categories } from '@/lib/types';
+import { LocalImportModal } from '@/components/LocalImportModal';
+import { useSession, signInWithGoogle, signOut } from '@/hooks/useAuth';
+import { readLocalData, clearLocalData, mergeTransactions, mergeCategories } from '@/lib/backup';
 
 type Tab = 'dashboard' | 'transactions' | 'investments' | 'categories' | 'settings';
 
+/** Session flag so "Agora não" stops the import prompt until the browser is reopened. */
+const IMPORT_DISMISSED_KEY = 'fincontrol-import-dismissed';
+
+const countCategories = (c: Categories) => c.income.length + c.expense.length + c.investment.length;
+
 export default function Home() {
+  const session = useSession();
+
+  if (session === undefined) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
+        <Loader2 className="animate-spin text-slate-400" size={32} aria-label="Carregando" />
+      </div>
+    );
+  }
+
+  if (!session) return <LoginScreen />;
+
+  // key: a different account on the same browser gets fresh state
+  return <FinanceApp key={session.user.id} user={session.user} />;
+}
+
+function LoginScreen() {
+  const { showToast } = useToast();
+  const [busy, setBusy] = useState(false);
+
+  const handleLogin = async () => {
+    setBusy(true);
+    const { error } = await signInWithGoogle();
+    if (error) {
+      showToast('Não foi possível entrar com o Google.', 'error');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-4">
+      <div className="w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center space-y-6">
+        <Image src="/logo.jpg" alt="FinControl Logo" width={72} height={72} className="mx-auto object-contain" />
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">FinControl Pro</h1>
+          <p className="text-sm text-slate-500 mt-1">Entre para acessar suas finanças de qualquer dispositivo.</p>
+        </div>
+        <Button onClick={handleLogin} disabled={busy} className="w-full gap-2">
+          {busy ? <Loader2 size={16} className="animate-spin" /> : null}
+          Entrar com Google
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function FinanceApp({ user }: { user: User }) {
   const [activeTab, setActiveTab] = useState<Tab>('dashboard');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [period, setPeriod] = usePeriodFilter();
 
-  const { transactions, addTransaction, updateTransaction, deleteTransaction, setTransactions } = useTransactions();
-  const { categories, addCategory, editCategory, deleteCategory, getCategoryNames, setCategories } = useCategories();
+  const { transactions, loading: transactionsLoading, addTransaction, updateTransaction, deleteTransaction, replaceTransactions } = useTransactions(user.id);
+  const { categories, loading: categoriesLoading, addCategory, editCategory, deleteCategory, getCategoryNames, replaceCategories } = useCategories(user.id);
   const { showToast } = useToast();
+
+  const [localData, setLocalData] = useState(() =>
+    sessionStorage.getItem(IMPORT_DISMISSED_KEY) ? null : readLocalData()
+  );
+
+  // What importing the browser's leftover data would add; null when there is nothing new to offer.
+  const importPlan = useMemo(() => {
+    if (transactionsLoading || categoriesLoading || !localData) return null;
+    const nextTransactions = mergeTransactions(transactions, localData.transactions);
+    const nextCategories = localData.categories ? mergeCategories(categories, localData.categories) : categories;
+    const transactionCount = nextTransactions.length - transactions.length;
+    const categoryCount = countCategories(nextCategories) - countCategories(categories);
+    return transactionCount || categoryCount
+      ? { nextTransactions, nextCategories, transactionCount, categoryCount }
+      : null;
+  }, [transactionsLoading, categoriesLoading, localData, transactions, categories]);
+
+  const handleLocalImport = async () => {
+    if (!importPlan) return;
+    try {
+      await replaceCategories(importPlan.nextCategories);
+      await replaceTransactions(importPlan.nextTransactions);
+      clearLocalData();
+      setLocalData(null);
+      showToast(`${importPlan.transactionCount} transação(ões) importada(s) para sua conta!`, 'success');
+    } catch {
+      showToast('Falha ao importar. Seus dados locais foram mantidos.', 'error');
+    }
+  };
+
+  const handleLocalDismiss = () => {
+    sessionStorage.setItem(IMPORT_DISMISSED_KEY, '1');
+    setLocalData(null);
+  };
+
+  const handleLocalDiscard = () => {
+    clearLocalData();
+    setLocalData(null);
+    showToast('Dados locais descartados.', 'info');
+  };
 
   const categoryNames = {
     income: getCategoryNames('income'),
@@ -78,14 +174,15 @@ export default function Home() {
     showToast('Categoria excluída', 'info');
   };
 
-  const handleImportData = (importedTransactions: Transaction[], importedCategories: Categories) => {
-    setTransactions(importedTransactions);
-    setCategories(importedCategories);
+  // Errors propagate to SettingsView, which reports them.
+  const handleImportData = async (importedTransactions: Transaction[], importedCategories: Categories) => {
+    await replaceCategories(importedCategories);
+    await replaceTransactions(importedTransactions);
   };
 
-  const handleClearData = () => {
-    setTransactions([]);
-    setCategories(DEFAULT_CATEGORIES);
+  const handleClearData = async () => {
+    await replaceTransactions([]);
+    await replaceCategories(DEFAULT_CATEGORIES);
     setPeriod(DEFAULT_PERIOD);
   };
 
@@ -139,9 +236,7 @@ export default function Home() {
         </nav>
 
         <div className="p-4 border-t border-slate-200 dark:border-slate-800">
-          <p className="text-xs text-slate-500 text-center">
-            ✨ FinControl Pro<br />
-          </p>
+          <AccountBadge user={user} />
         </div>
       </aside>
 
@@ -221,7 +316,7 @@ export default function Home() {
               {activeTab === 'transactions' && 'Visualize e gerencie todas as suas movimentações.'}
               {activeTab === 'investments' && 'Acompanhe seus investimentos.'}
               {activeTab === 'categories' && 'Personalize suas categorias financeiras.'}
-              {activeTab === 'settings' && 'Gerencie os dados salvos no seu navegador.'}
+              {activeTab === 'settings' && 'Gerencie sua conta e seus dados.'}
             </p>
           </div>
           {activeTab !== 'categories' && activeTab !== 'settings' && (
@@ -257,6 +352,12 @@ export default function Home() {
         )}
 
         {activeTab === 'settings' && (
+          <div className="md:hidden mb-6 max-w-3xl rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            <AccountBadge user={user} />
+          </div>
+        )}
+
+        {activeTab === 'settings' && (
           <SettingsView
             transactions={transactions}
             categories={categories}
@@ -278,6 +379,39 @@ export default function Home() {
           categoryNames={categoryNames}
         />
       )}
+
+      {importPlan && (
+        <LocalImportModal
+          transactionCount={importPlan.transactionCount}
+          categoryCount={importPlan.categoryCount}
+          onImport={handleLocalImport}
+          onDismiss={handleLocalDismiss}
+          onDiscard={handleLocalDiscard}
+        />
+      )}
+    </div>
+  );
+}
+
+function AccountBadge({ user }: { user: User }) {
+  const name = user.user_metadata?.full_name ?? user.email;
+  const avatar = user.user_metadata?.avatar_url as string | undefined;
+
+  return (
+    <div className="flex items-center gap-3">
+      {avatar ? (
+        // eslint-disable-next-line @next/next/no-img-element -- external Google avatar, no optimization needed
+        <img src={avatar} alt="" referrerPolicy="no-referrer" className="w-9 h-9 rounded-full shrink-0" />
+      ) : (
+        <div className="w-9 h-9 rounded-full shrink-0 bg-slate-200 dark:bg-slate-700" />
+      )}
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium truncate">{name}</p>
+        <p className="text-xs text-slate-500 truncate">{user.email}</p>
+      </div>
+      <Button variant="ghost" size="icon" onClick={() => signOut()} aria-label="Sair" title="Sair">
+        <LogOut size={18} />
+      </Button>
     </div>
   );
 }

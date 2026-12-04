@@ -12,8 +12,8 @@ type ImportMode = 'merge' | 'replace';
 interface SettingsViewProps {
     transactions: Transaction[];
     categories: Categories;
-    onImport: (transactions: Transaction[], categories: Categories) => void;
-    onClearData: () => void;
+    onImport: (transactions: Transaction[], categories: Categories) => Promise<void>;
+    onClearData: () => Promise<void>;
     notify: (message: string, type: 'success' | 'error' | 'info') => void;
 }
 
@@ -57,7 +57,7 @@ export function SettingsView({ transactions, categories, onImport, onClearData, 
                     : mergeCategories(categories, parsed.categories)
                 : categories;
 
-            onImport(nextTransactions, nextCategories);
+            await onImport(nextTransactions, nextCategories);
 
             const added = nextTransactions.length - (importMode === 'replace' ? 0 : transactions.length);
             notify(
@@ -71,10 +71,14 @@ export function SettingsView({ transactions, categories, onImport, onClearData, 
         }
     };
 
-    const handleClear = () => {
-        onClearData();
+    const handleClear = async () => {
         setConfirmingClear(false);
-        notify('Todos os dados foram apagados.', 'info');
+        try {
+            await onClearData();
+            notify('Todos os dados foram apagados.', 'info');
+        } catch {
+            notify('Não foi possível apagar os dados.', 'error');
+        }
     };
 
     return (
@@ -87,8 +91,8 @@ export function SettingsView({ transactions, categories, onImport, onClearData, 
                         Dados
                     </CardTitle>
                     <p className="text-xs md:text-sm text-slate-500 mt-1">
-                        Seus dados ficam salvos apenas neste navegador (localStorage). Exporte um backup
-                        para não perdê-los ao limpar o navegador ou trocar de dispositivo.
+                        Seus dados ficam salvos na nuvem, vinculados à sua conta Google, e podem ser acessados
+                        de qualquer dispositivo. Exporte um backup se quiser uma cópia em arquivo.
                     </p>
                 </CardHeader>
 

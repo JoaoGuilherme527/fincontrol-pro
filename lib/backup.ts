@@ -162,3 +162,22 @@ export function mergeCategories(current: Categories, incoming: Categories): Cate
 
     return result;
 }
+
+/** Data left in this browser by the pre-cloud version of the app, or null when there is none (or it is unreadable). */
+export function readLocalData(): ParsedBackup | null {
+    if (typeof window === 'undefined') return null;
+    const transactions = localStorage.getItem(STORAGE_KEYS.transactions);
+    const categories = localStorage.getItem(STORAGE_KEYS.categories);
+    if (!transactions && !categories) return null;
+    try {
+        return parseBackup(`{"transactions":${transactions ?? '[]'},"categories":${categories ?? 'null'}}`);
+    } catch {
+        return null;
+    }
+}
+
+/** Removes the pre-cloud data from this browser (the period preference stays). */
+export function clearLocalData(): void {
+    localStorage.removeItem(STORAGE_KEYS.transactions);
+    localStorage.removeItem(STORAGE_KEYS.categories);
+}
