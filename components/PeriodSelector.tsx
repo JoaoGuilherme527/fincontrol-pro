@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CalendarClock, CalendarDays, CalendarRange, ChevronDown, History, Layers } from 'lucide-react';
 import { PeriodFilter, PeriodType, MONTH_NAMES, getPeriodRangeLabel, todayKey } from '@/lib/period';
 import { cn } from '@/lib/utils';
+import { useScrollLock } from '@/hooks/useScrollLock';
 
 const OPTIONS: { type: PeriodType; days?: number; label: string; icon: ReactNode }[] = [
     { type: 'current-month', label: 'Mês atual', icon: <CalendarDays size={16} /> },
@@ -17,7 +18,10 @@ const OPTIONS: { type: PeriodType; days?: number; label: string; icon: ReactNode
 const isSelected = (filter: PeriodFilter, option: (typeof OPTIONS)[number]) =>
     filter.type === option.type && (option.type !== 'last-days' || filter.days === option.days);
 
-const FIELD = 'h-11 w-full rounded-chip border border-surface-border bg-canvas px-3 text-sm text-canvas-foreground';
+const FIELD = 'h-11 w-full min-w-0 rounded-chip border border-surface-border bg-canvas px-3 text-base text-canvas-foreground';
+
+/** Below the md breakpoint the picker opens as a bottom sheet. */
+const isPhone = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches;
 const LABEL = 'mb-1 block text-xs text-muted-ink';
 
 interface PeriodPickerProps {
@@ -48,6 +52,9 @@ export function PeriodPicker({ period, onChange, count, className }: PeriodPicke
             document.removeEventListener('keydown', onKeyDown);
         };
     }, [open]);
+
+    // Phones get a bottom sheet over the page, so the page behind must not scroll.
+    useScrollLock(open && isPhone());
 
     return (
         <div ref={rootRef} className={cn('relative', className)}>
@@ -82,7 +89,7 @@ export function PeriodPicker({ period, onChange, count, className }: PeriodPicke
                     <div
                         role="dialog"
                         aria-label="Escolher período"
-                        className="fixed border border-surface-border bg-surface-solid shadow-2xl shadow-black/20 inset-x-0 bottom-0 z-50 rounded-t-[24px] p-5 pb-[max(env(safe-area-inset-bottom),1.25rem)] animate-in slide-in-from-bottom duration-300 motion-reduce:animate-none md:absolute md:inset-x-auto md:bottom-auto md:left-0 md:top-full md:mt-2 md:w-[26rem] md:rounded-panel md:p-4 md:slide-in-from-bottom-0 md:fade-in md:zoom-in-95 md:duration-150"
+                        className="fixed border border-surface-border bg-surface-solid shadow-2xl shadow-black/20 inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-[24px] p-5 pb-[max(env(safe-area-inset-bottom),1.25rem)] md:max-h-none md:overflow-visible animate-in slide-in-from-bottom duration-300 motion-reduce:animate-none md:absolute md:inset-x-auto md:bottom-auto md:left-0 md:top-full md:mt-2 md:w-[26rem] md:rounded-panel md:p-4 md:slide-in-from-bottom-0 md:fade-in md:zoom-in-95 md:duration-150"
                     >
                         <span aria-hidden="true" className="mx-auto mb-4 block h-1.5 w-10 rounded-full bg-canvas-foreground/20 md:hidden" />
                         <PeriodSelector filter={period} onChange={onChange} onDone={() => setOpen(false)} />

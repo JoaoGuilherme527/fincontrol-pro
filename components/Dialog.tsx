@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useScrollLock } from '@/hooks/useScrollLock';
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'danger-ghost';
 
@@ -62,6 +63,7 @@ export function Dialog({ title, description, onClose, children, footer, role = '
     useEffect(() => {
         onCloseRef.current = onClose;
     });
+    useScrollLock();
 
     useEffect(() => {
         const previous = document.activeElement as HTMLElement | null;
@@ -70,9 +72,6 @@ export function Dialog({ title, description, onClose, children, footer, role = '
         const touch = window.matchMedia('(pointer: coarse)').matches;
         const first = touch ? panel : (panel?.querySelector<HTMLElement>('[data-autofocus], input, select, textarea') ?? panel);
         first?.focus({ preventScroll: true });
-
-        const overflow = document.body.style.overflow;
-        document.body.style.overflow = 'hidden';
 
         const onKeyDown = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
@@ -84,7 +83,6 @@ export function Dialog({ title, description, onClose, children, footer, role = '
         document.addEventListener('keydown', onKeyDown);
         return () => {
             document.removeEventListener('keydown', onKeyDown);
-            document.body.style.overflow = overflow;
             previous?.focus?.({ preventScroll: true });
         };
     }, []);

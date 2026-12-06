@@ -227,6 +227,37 @@
   body {
     @apply bg-background text-foreground;
   }
+  /* No sideways page scroll on phones. `clip` (not `hidden`) keeps position: sticky working. */
+  html,
+  body {
+    overflow-x: clip;
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    /* No rubber-band "pull" past the page edges revealing empty space */
+    overscroll-behavior-y: none;
+  }
+  /* iOS gives date/month inputs an intrinsic min-width (wider than half a phone) and centers
+     the value; make them behave like the other fields. */
+  input[type='date'],
+  input[type='month'] {
+    -webkit-appearance: none;
+    appearance: none;
+    min-width: 0;
+    display: block;
+  }
+  input::-webkit-date-and-time-value {
+    text-align: left;
+  }
+  /* iOS zooms into any field under 16px on focus, leaving the page scrolled sideways. */
+  @supports (-webkit-touch-callout: none) {
+    input,
+    select,
+    textarea {
+      font-size: max(16px, 1em);
+    }
+  }
   /* Focus ring: brand blue, 2px with 3px of breathing room */
   :focus-visible {
     outline: 2px solid var(--brand);
