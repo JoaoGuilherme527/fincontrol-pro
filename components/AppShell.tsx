@@ -253,7 +253,7 @@ export function MobileNav({ active, onNavigate }: NavProps) {
                             <Icon size={20} aria-hidden="true" className="shrink-0" />
                             <span
                                 className={cn(
-                                    'overflow-hidden whitespace-nowrap text-sm font-semibold transition-all duration-300 motion-reduce:transition-none',
+                                    'overflow-hidden whitespace-nowrap text-sm font-semibold transition-[max-width,opacity] duration-300 motion-reduce:transition-none',
                                     isActive ? 'max-w-24 opacity-100 delay-150' : 'max-w-0 opacity-0'
                                 )}
                             >

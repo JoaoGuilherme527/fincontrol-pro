@@ -214,6 +214,13 @@
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07), var(--glass-shadow);
 }
 
+/* Android / low-memory devices: no live blur (see THEME_SCRIPT in app/layout.tsx). */
+.lite-glass .glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: color-mix(in oklab, var(--surface-solid) 95%, transparent);
+}
+
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass {
     background: var(--surface-solid);

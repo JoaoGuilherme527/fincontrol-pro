@@ -237,10 +237,10 @@ function FinanceApp({ user }: { user: User }) {
 
   return (
     <div className="relative min-h-dvh bg-canvas text-canvas-foreground md:flex">
-      {/* Static backdrop for the glass: soft brand-blue glow and a neutral one. No type colors. */}
+      {/* Static backdrop for the glass: soft brand-blue glow and a neutral one. Own GPU layer so scrolling never repaints it. */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 bg-[radial-gradient(50rem_35rem_at_0%_0%,color-mix(in_oklab,var(--brand)_14%,transparent),transparent_70%),radial-gradient(45rem_35rem_at_100%_100%,color-mix(in_oklab,var(--canvas-foreground)_5%,transparent),transparent_70%)]"
+        className="pointer-events-none fixed inset-0 transform-gpu will-change-transform bg-[radial-gradient(50rem_35rem_at_0%_0%,color-mix(in_oklab,var(--brand)_14%,transparent),transparent_70%),radial-gradient(45rem_35rem_at_100%_100%,color-mix(in_oklab,var(--canvas-foreground)_5%,transparent),transparent_70%)]"
       />
 
       <Sidebar active={activeTab} onNavigate={navigate} user={user} />
@@ -397,10 +397,26 @@ function FinanceApp({ user }: { user: User }) {
 function useScrolledPast(offset: number): boolean {
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
-    const update = () => setScrolled(window.scrollY > offset);
-    update();
-    window.addEventListener('scroll', update, { passive: true });
-    return () => window.removeEventListener('scroll', update);
+    // At most one check per frame, and a re-render only when the answer flips.
+    let frame = 0;
+    let last: boolean | null = null;
+    const check = () => {
+      frame = 0;
+      const next = window.scrollY > offset;
+      if (next !== last) {
+        last = next;
+        setScrolled(next);
+      }
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(check);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      cancelAnimationFrame(frame);
+    };
   }, [offset]);
   return scrolled;
 }

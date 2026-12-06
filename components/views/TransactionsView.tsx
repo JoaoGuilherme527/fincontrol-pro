@@ -199,7 +199,7 @@ export function TransactionsView({ transactions, loading, typeFilter, onTypeFilt
             ) : (
                 <>
                     {groups.map(group => (
-                        <Panel key={group.key} className="px-4 pt-4 pb-2 md:px-6 md:pt-5">
+                        <Panel key={group.key} className="px-4 pt-4 pb-2 [contain-intrinsic-size:auto_520px] [content-visibility:auto] md:px-6 md:pt-5">
                             <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-surface-border pb-3">
                                 <h2 className="text-lg font-semibold">{group.title}</h2>
                                 <p className="flex gap-3 text-sm tabular-nums">

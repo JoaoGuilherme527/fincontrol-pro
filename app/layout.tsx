@@ -43,7 +43,7 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-// Keep the storage key and theme colors (--canvas in app/globals.css) in sync with hooks/useTheme.ts.
+// Keep the storage key, theme colors and the lite-glass class (app/globals.css) (--canvas in app/globals.css) in sync with hooks/useTheme.ts.
 const THEME_SCRIPT = `(() => {
   const media = window.matchMedia('(prefers-color-scheme: dark)');
   const apply = () => {
@@ -57,6 +57,10 @@ const THEME_SCRIPT = `(() => {
   };
   apply();
   media.addEventListener('change', apply);
+  // Android Chrome re-blurs backdrop-filter on every scrolled frame; there (and on low-memory
+  // devices) the glass becomes a near-opaque surface. iPhone and desktop keep the real blur.
+  const memory = navigator.deviceMemory;
+  if (/Android/i.test(navigator.userAgent) || (memory && memory <= 4)) document.documentElement.classList.add('lite-glass');
 })();`;
 
 export default function RootLayout({
