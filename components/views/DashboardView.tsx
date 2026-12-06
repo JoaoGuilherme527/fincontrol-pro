@@ -6,6 +6,10 @@ import { Panel } from '@/components/Panel';
 import { PeriodPicker } from '@/components/PeriodSelector';
 import { TransactionRow } from '@/components/TransactionRow';
 import { GoalBar } from '@/components/GoalBar';
+import { BillsPanel } from '@/components/BillsPanel';
+import { summarizeBills } from '@/lib/bills';
+import { SalaryCard } from '@/components/SalaryCard';
+import type { SalaryConfig } from '@/lib/salary';
 import { TYPE_BAR, TYPE_TEXT, TypeIcon } from '@/components/TypeIcon';
 import { Transaction, TransactionType, Totals } from '@/lib/types';
 import { formatAmount, formatBRL, formatCompact, formatPercent, formatSignedBRL } from '@/lib/currency';
@@ -35,6 +39,14 @@ interface DashboardViewProps {
     onNewTransaction: (type?: TransactionType) => void;
     onEditTransaction: (transaction: Transaction) => void;
     onSeeAllTransactions: () => void;
+    /** "Contas a pagar" needs the paid column in the database. */
+    billsEnabled: boolean;
+    /** Opens the payment dialog for a bill. */
+    onPay: (transaction: Transaction) => void;
+    onSeeBills: () => void;
+    /** Shows "Próximo salário" when configured. */
+    salary: SalaryConfig | null;
+    onOpenSalary: () => void;
 }
 
 export function DashboardView({
@@ -46,6 +58,11 @@ export function DashboardView({
     onNewTransaction,
     onEditTransaction,
     onSeeAllTransactions,
+    billsEnabled,
+    onPay,
+    onSeeBills,
+    salary,
+    onOpenSalary,
 }: DashboardViewProps) {
     const totals = useMemo(() => calculateTotals(periodTransactions), [periodTransactions]);
     const range = useMemo(() => getEffectiveRange(transactions, period), [transactions, period]);
@@ -54,6 +71,7 @@ export function DashboardView({
     // Monthly average counts from the first month with activity, like the chart's axis.
     const months = cashflow.granularity === 'month' ? Math.max(1, cashflow.buckets.length) : 1;
     const isEmpty = periodTransactions.length === 0;
+    const bills = useMemo(() => summarizeBills(periodTransactions, transactions), [periodTransactions, transactions]);
 
     return (
         <div className="space-y-4">
@@ -69,6 +87,12 @@ export function DashboardView({
                         <KpiCards totals={totals} months={months} onRegisterInvestment={() => onNewTransaction('investment')} />
                         <KpiList totals={totals} months={months} onRegisterInvestment={() => onNewTransaction('investment')} />
                     </div>
+
+                    {salary && <SalaryCard salary={salary} onOpen={onOpenSalary} />}
+
+                    {billsEnabled && bills.pending.length > 0 && (
+                        <BillsPanel summary={bills} onPay={onPay} onEdit={onEditTransaction} onSeeAll={onSeeBills} />
+                    )}
 
                     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]">
                         {isEmpty ? (
@@ -87,6 +111,7 @@ export function DashboardView({
                     <RecentPanel
                         transactions={periodTransactions.slice(0, 5)}
                         onEdit={onEditTransaction}
+                        onPay={onPay}
                         onSeeAll={onSeeAllTransactions}
                     />
                 </>
@@ -466,7 +491,7 @@ function CategoriesPanel({ categories }: { categories: CategoryShare[] }) {
 
 /* ──────────────────────────── Recent ──────────────────────────── */
 
-function RecentPanel({ transactions, onEdit, onSeeAll }: { transactions: Transaction[]; onEdit: (t: Transaction) => void; onSeeAll: () => void }) {
+function RecentPanel({ transactions, onEdit, onPay, onSeeAll }: { transactions: Transaction[]; onEdit: (t: Transaction) => void; onPay: (t: Transaction) => void; onSeeAll: () => void }) {
     return (
         <Panel className="p-5 md:p-6">
             <div className="flex items-center justify-between gap-4">
@@ -482,7 +507,7 @@ function RecentPanel({ transactions, onEdit, onSeeAll }: { transactions: Transac
                 <ul className="mt-4">
                     {transactions.map(t => (
                         <li key={t.id} className="border-t border-surface-border">
-                            <TransactionRow transaction={t} onClick={() => onEdit(t)} />
+                            <TransactionRow transaction={t} onClick={() => onEdit(t)} onPay={onPay} />
                         </li>
                     ))}
                 </ul>

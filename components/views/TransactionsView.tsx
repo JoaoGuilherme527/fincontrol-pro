@@ -10,8 +10,9 @@ import { formatSignedBRL } from '@/lib/currency';
 import { MONTH_NAMES } from '@/lib/period';
 import type { Transaction, TransactionType } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { isPending } from '@/lib/bills';
 
-export type TypeFilter = TransactionType | 'all';
+export type TypeFilter = TransactionType | 'all' | 'pending';
 
 interface TransactionsViewProps {
     transactions: Transaction[];
@@ -20,6 +21,10 @@ interface TransactionsViewProps {
     onTypeFilterChange: (filter: TypeFilter) => void;
     onEdit: (transaction: Transaction) => void;
     onNewTransaction: (type?: TransactionType) => void;
+    /** Shows the "A pagar" chip (needs the paid column). */
+    billsEnabled: boolean;
+    /** Opens the payment dialog for a bill. */
+    onPay: (transaction: Transaction) => void;
 }
 
 const FILTERS: { value: TypeFilter; label: string }[] = [
@@ -27,7 +32,15 @@ const FILTERS: { value: TypeFilter; label: string }[] = [
     { value: 'income', label: TYPE_LABEL_PLURAL.income },
     { value: 'expense', label: TYPE_LABEL_PLURAL.expense },
     { value: 'investment', label: TYPE_LABEL_PLURAL.investment },
+    { value: 'pending', label: 'A pagar' },
 ];
+
+const matchesFilter = (t: Transaction, filter: TypeFilter) =>
+    filter === 'all' || (filter === 'pending' ? isPending(t) : t.type === filter);
+
+/** "em saídas", "nas contas a pagar" */
+const filterPhrase = (filter: Exclude<TypeFilter, 'all'>) =>
+    filter === 'pending' ? 'nas contas a pagar' : `em ${TYPE_LABEL_PLURAL[filter].toLowerCase()}`;
 
 /** Rows rendered per step; long histories grow with "Mostrar mais". */
 const PAGE_SIZE = 60;
@@ -61,7 +74,7 @@ function groupByMonth(list: Transaction[]): MonthGroup[] {
 }
 
 /** Full history: search, type filter and a list grouped by month. Tapping a row edits it. */
-export function TransactionsView({ transactions, loading, typeFilter, onTypeFilterChange, onEdit, onNewTransaction }: TransactionsViewProps) {
+export function TransactionsView({ transactions, loading, typeFilter, onTypeFilterChange, onEdit, onNewTransaction, billsEnabled, onPay }: TransactionsViewProps) {
     const [query, setQuery] = useState('');
     const [limit, setLimit] = useState(PAGE_SIZE);
 
@@ -69,7 +82,7 @@ export function TransactionsView({ transactions, loading, typeFilter, onTypeFilt
         const needle = normalize(query.trim());
         return transactions.filter(
             t =>
-                (typeFilter === 'all' || t.type === typeFilter) &&
+                matchesFilter(t, typeFilter) &&
                 (!needle || normalize(t.description).includes(needle) || normalize(t.category).includes(needle))
         );
     }, [transactions, typeFilter, query]);
@@ -130,7 +143,7 @@ export function TransactionsView({ transactions, loading, typeFilter, onTypeFilt
 
                 {/* Bleeds to the screen edge on phones so the chips can scroll sideways */}
                 <div role="radiogroup" aria-label="Tipo" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:px-0">
-                    {FILTERS.map(filter => {
+                    {FILTERS.filter(filter => billsEnabled || filter.value !== 'pending').map(filter => {
                         const active = typeFilter === filter.value;
                         return (
                             <button
@@ -152,7 +165,7 @@ export function TransactionsView({ transactions, loading, typeFilter, onTypeFilt
                     })}
                 </div>
 
-                <p className="text-sm text-muted-ink tabular-nums lg:ml-auto" aria-live="polite">
+                <p className="text-sm whitespace-nowrap text-muted-ink tabular-nums lg:ml-auto" aria-live="polite">
                     {filtered.length} {filtered.length === 1 ? 'movimentação' : 'movimentações'}
                 </p>
             </div>
@@ -161,7 +174,13 @@ export function TransactionsView({ transactions, loading, typeFilter, onTypeFilt
                 <EmptyState
                     icon={<SearchX size={26} aria-hidden="true" />}
                     title="Nada encontrado"
-                    text={query ? `Nenhuma movimentação com “${query.trim()}”${typeFilter !== 'all' ? ` em ${TYPE_LABEL_PLURAL[typeFilter].toLowerCase()}` : ''}.` : `Você ainda não tem ${TYPE_LABEL_PLURAL[typeFilter as TransactionType].toLowerCase()}.`}
+                    text={
+                        query
+                            ? `Nenhuma movimentação com “${query.trim()}”${typeFilter !== 'all' ? ` ${filterPhrase(typeFilter)}` : ''}.`
+                            : typeFilter === 'pending'
+                              ? 'Nenhuma conta a pagar. Tudo em dia.'
+                              : `Você ainda não tem ${TYPE_LABEL_PLURAL[typeFilter as TransactionType].toLowerCase()}.`
+                    }
                     action={
                         hasFilters && (
                             <button
@@ -191,7 +210,7 @@ export function TransactionsView({ transactions, loading, typeFilter, onTypeFilt
                             <ul className="divide-y divide-surface-border">
                                 {group.items.map(t => (
                                     <li key={t.id}>
-                                        <TransactionRow transaction={t} onClick={() => onEdit(t)} />
+                                        <TransactionRow transaction={t} onClick={() => onEdit(t)} onPay={onPay} />
                                     </li>
                                 ))}
                             </ul>

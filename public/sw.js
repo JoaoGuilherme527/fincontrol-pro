@@ -3,7 +3,7 @@
  * - Assets estáticos do Next (/_next/static, ícones): cache-first (são versionados por hash).
  * - Supabase e qualquer outra origem: nunca interceptados (dados sempre frescos).
  * Mude CACHE_VERSION para invalidar caches antigos. */
-const CACHE_VERSION = 'v1';
+const CACHE_VERSION = 'v2';
 const PAGES = `fincontrol-pages-${CACHE_VERSION}`;
 const ASSETS = `fincontrol-assets-${CACHE_VERSION}`;
 const PRECACHE = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];

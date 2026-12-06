@@ -9,6 +9,9 @@ import { TransactionsView, type TypeFilter } from '@/components/views/Transactio
 import { InvestmentsView } from '@/components/views/InvestmentsView';
 import { CategoriesView } from '@/components/views/CategoriesView';
 import { SettingsView } from '@/components/views/SettingsView';
+import { SalaryView } from '@/components/views/SalaryView';
+import { useSalary } from '@/hooks/useSalary';
+import type { SalaryConfig, SalaryPayment } from '@/lib/salary';
 import { TransactionFormValues } from '@/components/TransactionModal';
 import { PeriodPicker } from '@/components/PeriodSelector';
 import {
@@ -29,6 +32,8 @@ import { useToast } from '@/contexts/ToastContext';
 import { DEFAULT_PERIOD, filterTransactionsByPeriod, getPeriodRangeLabel } from '@/lib/period';
 import { Transaction, TransactionType, Categories } from '@/lib/types';
 import { LocalImportModal } from '@/components/LocalImportModal';
+import { PayDialog } from '@/components/PayDialog';
+import { laterInstallments } from '@/lib/installments';
 import { useSession } from '@/hooks/useAuth';
 import { LoginScreen, SessionLoading } from '@/components/LoginScreen';
 import { readLocalData, clearLocalData, mergeTransactions, mergeCategories } from '@/lib/backup';
@@ -58,11 +63,14 @@ function FinanceApp({ user }: { user: User }) {
   const [period, setPeriod] = usePeriodFilter();
   /** Type chip selected on the Transações tab (Investimentos → "Ver todos" opens it filtered). */
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
+  /** Bill whose "Pagar" dialog is open. */
+  const [payingBill, setPayingBill] = useState<Transaction | null>(null);
   const scrolled = useScrolledPast(120);
 
-  const { transactions, loading: transactionsLoading, loadError, reload: reloadTransactions, addTransaction, updateTransaction, deleteTransaction, replaceTransactions } = useTransactions(user.id);
+  const { transactions, loading: transactionsLoading, loadError, reload: reloadTransactions, billsEnabled, setPaid, addTransaction, addTransactions, updateTransaction, deleteTransaction, deleteTransactions, replaceTransactions } = useTransactions(user.id);
   const { categories, loading: categoriesLoading, addCategory, editCategory, deleteCategory, getCategoryNames, replaceCategories } = useCategories(user.id);
   const { showToast } = useToast();
+  const { salary, loading: salaryLoading, synced: salarySynced, save: saveSalary } = useSalary(user.id);
 
   const [localData, setLocalData] = useState(() =>
     sessionStorage.getItem(IMPORT_DISMISSED_KEY) ? null : readLocalData()
@@ -126,6 +134,29 @@ function FinanceApp({ user }: { user: User }) {
     closeTransactionModal();
   };
 
+  const handleConfirmPayment = (paidAt: string) => {
+    if (!payingBill) return;
+    setPaid(payingBill.id, paidAt);
+    showToast(`“${payingBill.description}” paga em ${paidAt.split('-').reverse().join('/')}.`, 'success');
+    setPayingBill(null);
+  };
+
+  const handleSaveSalary = async (config: SalaryConfig) => {
+    await saveSalary(config);
+    showToast('Salário salvo.', 'success');
+  };
+
+  const handleRegisterSalary = (payment: SalaryPayment, config: SalaryConfig) => {
+    addTransaction({ description: config.description, amount: config.amount, type: 'income', category: config.category, date: payment.date });
+    showToast(`${config.description} registrado em ${payment.date.split('-').reverse().join('/')}.`, 'success');
+  };
+
+  const handleSubmitInstallments = (list: TransactionFormValues[]) => {
+    addTransactions(list);
+    showToast(`${list.length} parcelas registradas, até ${list.at(-1)!.date.split('-').reverse().slice(1).join('/')}.`, 'success');
+    closeTransactionModal();
+  };
+
   const openNewTransaction = (type?: TransactionType) => {
     setEditingTransaction(null);
     setNewTransactionType(type);
@@ -137,9 +168,15 @@ function FinanceApp({ user }: { user: User }) {
     setIsModalOpen(true);
   };
 
-  const handleDeleteTransaction = (transaction: Transaction) => {
-    deleteTransaction(transaction.id);
-    showToast(`“${transaction.description}” excluída.`, 'info');
+  const handleDeleteTransaction = (transaction: Transaction, includeLater: boolean) => {
+    if (includeLater) {
+      const series = laterInstallments(transaction, transactions);
+      deleteTransactions(series.map(t => t.id));
+      showToast(`${series.length} parcelas excluídas.`, 'info');
+    } else {
+      deleteTransaction(transaction.id);
+      showToast(`“${transaction.description}” excluída.`, 'info');
+    }
     closeTransactionModal();
   };
 
@@ -167,7 +204,7 @@ function FinanceApp({ user }: { user: User }) {
   const periodTransactions = useMemo(() => filterTransactionsByPeriod(transactions, period), [transactions, period]);
 
   // Tabs where registering a transaction makes sense
-  const canAddTransaction = activeTab !== 'categories' && activeTab !== 'settings';
+  const canAddTransaction = activeTab !== 'categories' && activeTab !== 'settings' && activeTab !== 'salary';
 
   // "N" opens a new transaction, like the hint on the desktop button.
   useEffect(() => {
@@ -248,6 +285,11 @@ function FinanceApp({ user }: { user: User }) {
             onNewTransaction={openNewTransaction}
             onEditTransaction={handleEditTransaction}
             onSeeAllTransactions={() => navigate('transactions')}
+            billsEnabled={billsEnabled}
+            onPay={setPayingBill}
+            onSeeBills={() => navigate('transactions', 'pending')}
+            salary={salary}
+            onOpenSalary={() => navigate('salary')}
           />
         )}
 
@@ -259,6 +301,8 @@ function FinanceApp({ user }: { user: User }) {
             onTypeFilterChange={setTypeFilter}
             onEdit={handleEditTransaction}
             onNewTransaction={openNewTransaction}
+            billsEnabled={billsEnabled}
+            onPay={setPayingBill}
           />
         )}
 
@@ -282,6 +326,19 @@ function FinanceApp({ user }: { user: User }) {
           />
         )}
 
+        {activeTab === 'salary' && (
+          <SalaryView
+            salary={salary}
+            loading={salaryLoading}
+            synced={salarySynced}
+            incomeCategories={categoryNames.income}
+            transactions={transactions}
+            onSave={handleSaveSalary}
+            onRegister={handleRegisterSalary}
+            onBack={() => navigate('settings')}
+          />
+        )}
+
         {activeTab === 'settings' && (
           <>
             {/* On mobile the sidebar is hidden, so account and theme live here */}
@@ -295,6 +352,8 @@ function FinanceApp({ user }: { user: User }) {
               onImport={handleImportData}
               onClearData={handleClearData}
               notify={showToast}
+              salary={salary}
+              onOpenSalary={() => navigate('salary')}
             />
           </>
         )}
@@ -311,10 +370,15 @@ function FinanceApp({ user }: { user: User }) {
           defaultType={newTransactionType}
           onClose={closeTransactionModal}
           onSubmit={handleSubmitTransaction}
+          onSubmitInstallments={handleSubmitInstallments}
           onDelete={handleDeleteTransaction}
+          billsEnabled={billsEnabled}
+          laterCount={editingTransaction ? laterInstallments(editingTransaction, transactions).length : 1}
           categoryNames={categoryNames}
         />
       )}
+
+      {payingBill && <PayDialog bill={payingBill} onConfirm={handleConfirmPayment} onClose={() => setPayingBill(null)} />}
 
       {importPlan && (
         <LocalImportModal

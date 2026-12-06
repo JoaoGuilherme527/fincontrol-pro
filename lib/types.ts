@@ -7,6 +7,13 @@ export interface Transaction {
     type: TransactionType;
     date: string;
     category: string;
+    /**
+     * Expenses only. null/missing: ordinary expense. false: a bill ("conta") still to pay, due on
+     * `date`. true: a bill already paid.
+     */
+    paid?: boolean | null;
+    /** Bills only: day the bill was paid ("YYYY-MM-DD"). */
+    paid_at?: string | null;
 }
 
 export interface Totals {

@@ -8,6 +8,8 @@ import { Panel } from '@/components/Panel';
 import { Transaction, Categories } from '@/lib/types';
 import { buildBackup, downloadBackup, parseBackup, mergeTransactions, mergeCategories, backupFileName } from '@/lib/backup';
 import { cn } from '@/lib/utils';
+import { SalaryCard } from '@/components/SalaryCard';
+import type { SalaryConfig } from '@/lib/salary';
 
 type ImportMode = 'merge' | 'replace';
 
@@ -17,6 +19,8 @@ interface SettingsViewProps {
     onImport: (transactions: Transaction[], categories: Categories) => Promise<void>;
     onClearData: () => Promise<void>;
     notify: (message: string, type: 'success' | 'error' | 'info') => void;
+    salary: SalaryConfig | null;
+    onOpenSalary: () => void;
 }
 
 const IMPORT_MODES: { value: ImportMode; title: string; text: string }[] = [
@@ -26,7 +30,7 @@ const IMPORT_MODES: { value: ImportMode; title: string; text: string }[] = [
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
-export function SettingsView({ transactions, categories, onImport, onClearData, notify }: SettingsViewProps) {
+export function SettingsView({ transactions, categories, onImport, onClearData, notify, salary, onOpenSalary }: SettingsViewProps) {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [importMode, setImportMode] = useState<ImportMode>('merge');
     const [confirmingClear, setConfirmingClear] = useState(false);
@@ -90,6 +94,8 @@ export function SettingsView({ transactions, categories, onImport, onClearData, 
 
     return (
         <div className="max-w-3xl space-y-4">
+            <SalaryCard salary={salary} onOpen={onOpenSalary} />
+
             <Panel className="p-5 md:p-6">
                 <h2 className="text-xl font-semibold">Seus dados</h2>
                 <p className="mt-1 text-muted-ink">Ficam na nuvem, ligados à sua conta Google. Você acessa de qualquer aparelho.</p>

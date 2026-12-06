@@ -8,7 +8,10 @@ import { signOut } from '@/hooks/useAuth';
 import { ThemePreference, useTheme } from '@/hooks/useTheme';
 import { cn } from '@/lib/utils';
 
-export type Tab = 'dashboard' | 'transactions' | 'investments' | 'categories' | 'settings';
+export type Tab = 'dashboard' | 'transactions' | 'investments' | 'categories' | 'settings' | 'salary';
+
+/** Screens outside the nav highlight the item they belong to (Salário lives under Ajustes). */
+const navIndex = (tab: Tab) => Math.max(0, NAV_ITEMS.findIndex(item => item.tab === (tab === 'salary' ? 'settings' : tab)));
 
 export const NAV_ITEMS: { tab: Tab; label: string; short: string; icon: typeof LayoutGrid }[] = [
     { tab: 'dashboard', label: 'Visão geral', short: 'Início', icon: LayoutGrid },
@@ -24,6 +27,7 @@ export const TAB_TITLES: Record<Tab, string> = {
     investments: 'Investimentos',
     categories: 'Categorias',
     settings: 'Configurações',
+    salary: 'Salário',
 };
 
 interface NavProps {
@@ -37,7 +41,7 @@ const SPRING = 'ease-[var(--ease-spring)] motion-reduce:transition-none';
 
 /** Desktop navigation: floating glass card with logo, tabs, theme switch and account. */
 export function Sidebar({ active, onNavigate, user }: NavProps & { user: User }) {
-    const index = Math.max(0, NAV_ITEMS.findIndex(item => item.tab === active));
+    const index = navIndex(active);
 
     return (
         <aside className="glass sticky top-3 m-3 mr-0 hidden h-[calc(100dvh-1.5rem)] w-64 shrink-0 flex-col rounded-panel p-4 md:flex lg:w-72">
@@ -50,7 +54,7 @@ export function Sidebar({ active, onNavigate, user }: NavProps & { user: User })
                     style={{ transform: `translateY(${index * SIDEBAR_ITEM_STEP}px)` }}
                 />
                 {NAV_ITEMS.map(({ tab, label, icon: Icon }) => {
-                    const isActive = tab === active;
+                    const isActive = index === NAV_ITEMS.findIndex(item => item.tab === tab);
                     return (
                         <button
                             key={tab}
@@ -214,7 +218,7 @@ const ACTIVE_FR = 2.1;
  * tab (450 ms with a slight overshoot) and only the active tab shows its label.
  */
 export function MobileNav({ active, onNavigate }: NavProps) {
-    const index = Math.max(0, NAV_ITEMS.findIndex(item => item.tab === active));
+    const index = navIndex(active);
     const totalFr = NAV_ITEMS.length - 1 + ACTIVE_FR;
     const columns = NAV_ITEMS.map((_, i) => (i === index ? `${ACTIVE_FR}fr` : '1fr')).join(' ');
 
