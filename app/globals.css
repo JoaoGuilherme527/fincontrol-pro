@@ -37,6 +37,36 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  /* FinControl design system */
+  --color-canvas: var(--canvas);
+  --color-canvas-foreground: var(--canvas-foreground);
+  --color-surface: var(--surface);
+  --color-surface-border: var(--surface-border);
+  --color-muted-ink: var(--muted-ink);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-brand-text: var(--brand-text);
+  --color-brand-2: var(--brand-2);
+  --color-brand-hover: var(--brand-hover);
+  --color-surface-solid: var(--surface-solid);
+  --color-action: var(--action);
+  --color-action-foreground: var(--action-foreground);
+  --color-action-hover: var(--action-hover);
+  --color-income: var(--income);
+  --color-income-soft: var(--income-soft);
+  --color-income-border: var(--income-border);
+  --color-expense: var(--expense);
+  --color-expense-soft: var(--expense-soft);
+  --color-expense-border: var(--expense-border);
+  --color-investment: var(--investment);
+  --color-investment-soft: var(--investment-soft);
+  --color-investment-border: var(--investment-border);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-border: var(--danger-border);
+  --color-danger-foreground: var(--danger-foreground);
+  --color-nav-active: var(--nav-active);
+  --color-nav-active-foreground: var(--nav-active-foreground);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -44,28 +74,19 @@
   --radius-2xl: calc(var(--radius) + 8px);
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
+  /* FinControl radii: chips and inputs / buttons and cards / panels */
+  --radius-chip: 10px;
+  --radius-card: 14px;
+  --radius-panel: 20px;
 }
 
 :root {
   --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.141 0.005 285.823);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.141 0.005 285.823);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.141 0.005 285.823);
-  --primary: oklch(0.21 0.006 285.885);
-  --primary-foreground: oklch(0.985 0 0);
   --secondary: oklch(0.967 0.001 286.375);
   --secondary-foreground: oklch(0.21 0.006 285.885);
   --muted: oklch(0.967 0.001 286.375);
-  --muted-foreground: oklch(0.552 0.016 285.938);
   --accent: oklch(0.967 0.001 286.375);
   --accent-foreground: oklch(0.21 0.006 285.885);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.92 0.004 286.32);
-  --input: oklch(0.92 0.004 286.32);
-  --ring: oklch(0.705 0.015 286.067);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
@@ -79,27 +100,97 @@
   --sidebar-accent-foreground: oklch(0.21 0.006 285.885);
   --sidebar-border: oklch(0.92 0.004 286.32);
   --sidebar-ring: oklch(0.705 0.015 286.067);
+
+  /* FinControl design system: warm neutrals, blue→cyan brand (logo only), one color per transaction type */
+  --canvas: #f6f6f3;
+  --canvas-foreground: #16181d;
+  --surface: rgb(255 255 255 / 0.78);
+  --surface-solid: #ffffff;
+  --surface-border: #e4e4df;
+  /* Glass: only on floating chrome (sidebar, headers, nav, sheets, toasts) */
+  --glass: rgb(255 255 255 / 0.62);
+  --glass-border: rgb(255 255 255 / 0.85);
+  --glass-shadow: 0 12px 32px rgb(22 24 29 / 0.10);
+  --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --muted-ink: #5f6168;
+  --brand: #1e5bd8;
+  --brand-2: #4fb8f0;
+  --brand-hover: #1a4fbf;
+  --brand-foreground: #ffffff;
+  --brand-text: #1e5bd8;
+  --action: #16181d;
+  --action-foreground: #fafaf7;
+  --action-hover: #2c2e34;
+  --income: #15803d;
+  --income-soft: #e9f8ee;
+  --income-border: #bfe6cb;
+  --expense: #b42318;
+  --expense-soft: #fdeeec;
+  --expense-border: #f5cbc6;
+  --investment: #6d28d9;
+  --investment-soft: #f2ecfe;
+  --investment-border: #d8c8fa;
+  --danger: #b42318;
+  --danger-soft: #fef2f2;
+  --danger-border: #f6c9c9;
+  --danger-foreground: #ffffff;
+  --nav-active: #1e5bd8;
+  --nav-active-foreground: #ffffff;
+
+  /* shadcn primitives follow the design system */
+  --background: var(--canvas);
+  --foreground: var(--canvas-foreground);
+  --card: var(--surface-solid);
+  --card-foreground: var(--canvas-foreground);
+  --popover: var(--surface-solid);
+  --popover-foreground: var(--canvas-foreground);
+  --primary: var(--brand);
+  --primary-foreground: var(--brand-foreground);
+  --muted-foreground: var(--muted-ink);
+  --destructive: var(--danger);
+  --border: var(--surface-border);
+  --input: var(--surface-border);
+  --ring: var(--brand);
 }
 
 .dark {
-  --background: oklch(0.141 0.005 285.823);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.21 0.006 285.885);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.21 0.006 285.885);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.92 0.004 286.32);
-  --primary-foreground: oklch(0.21 0.006 285.885);
+  --canvas: #0b0d11;
+  --canvas-foreground: #f2f2ee;
+  --surface: rgb(22 25 31 / 0.74);
+  --surface-solid: #16191f;
+  --surface-border: rgb(255 255 255 / 0.08);
+  --glass: rgb(28 31 38 / 0.58);
+  --glass-border: rgb(255 255 255 / 0.10);
+  --glass-shadow: 0 12px 32px rgb(0 0 0 / 0.30);
+  --muted-ink: #9a9ca3;
+  --brand: #2563eb;
+  --brand-hover: #3b74f0;
+  --brand-text: #4fb8f0;
+  --action: #ececea;
+  --action-foreground: #16181d;
+  --action-hover: #ffffff;
+  --income: #4ade80;
+  --income-soft: #0f2a1a;
+  --income-border: #1d4a2e;
+  --expense: #f97066;
+  --expense-soft: #2c1412;
+  --expense-border: #5a2620;
+  --investment: #b9a4ff;
+  --investment-soft: #1f1838;
+  --investment-border: #3e3170;
+  --danger: #fca5a5;
+  --danger-soft: #2c1313;
+  --danger-border: #5b2020;
+  --danger-foreground: #16181d;
+  --nav-active: #2563eb;
+  --nav-active-foreground: #ffffff;
+  color-scheme: dark;
+
   --secondary: oklch(0.274 0.006 286.033);
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.274 0.006 286.033);
-  --muted-foreground: oklch(0.705 0.015 286.067);
   --accent: oklch(0.274 0.006 286.033);
   --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.552 0.016 285.938);
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
@@ -115,11 +206,30 @@
   --sidebar-ring: oklch(0.552 0.016 285.938);
 }
 
+@utility glass {
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  backdrop-filter: blur(24px) saturate(170%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07), var(--glass-shadow);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass {
+    background: var(--surface-solid);
+  }
+}
+
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border;
   }
   body {
     @apply bg-background text-foreground;
+  }
+  /* Focus ring: brand blue, 2px with 3px of breathing room */
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 3px;
   }
 }

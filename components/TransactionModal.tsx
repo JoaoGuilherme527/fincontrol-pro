@@ -1,12 +1,12 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { useState } from 'react';
+import { ChevronDown, Trash2 } from 'lucide-react';
+import { Dialog, Field, INPUT_CLASS, buttonClass } from '@/components/Dialog';
+import { TypeIcon } from '@/components/TypeIcon';
 import { Transaction, TransactionType } from '@/lib/types';
 import { todayKey } from '@/lib/period';
+import { cn } from '@/lib/utils';
 
 export interface TransactionFormValues {
     description: string;
@@ -19,180 +19,228 @@ export interface TransactionFormValues {
 interface TransactionModalProps {
     onClose: () => void;
     onSubmit: (transaction: TransactionFormValues) => void;
-    categoryNames: {
-        income: string[];
-        expense: string[];
-        investment: string[];
-    };
+    /** Shown only when editing. */
+    onDelete?: (transaction: Transaction) => void;
+    categoryNames: Record<TransactionType, string[]>;
     /** When provided the modal edits this transaction instead of creating a new one. */
     transaction?: Transaction | null;
+    /** Type preselected when creating (ignored when editing). */
+    defaultType?: TransactionType;
 }
 
-export function TransactionModal({ onClose, onSubmit, categoryNames, transaction }: TransactionModalProps) {
+const TYPE_OPTIONS: { type: TransactionType; label: string; active: string }[] = [
+    { type: 'income', label: 'Entrada', active: 'border-income-border bg-income-soft text-income' },
+    { type: 'expense', label: 'Saída', active: 'border-expense-border bg-expense-soft text-expense' },
+    { type: 'investment', label: 'Investimento', active: 'border-investment-border bg-investment-soft text-investment' },
+];
+
+/** "1.234,56", "1234,56" or "1234.56" → 1234.56 */
+function parseAmount(text: string): number {
+    const clean = text.replace(/[^\d.,]/g, '');
+    const normalized = clean.includes(',') ? clean.replace(/\./g, '').replace(',', '.') : clean;
+    return Number.parseFloat(normalized);
+}
+
+const toInputAmount = (value: number) => value.toFixed(2).replace('.', ',');
+
+type Errors = Partial<Record<'description' | 'amount' | 'date' | 'category', string>>;
+
+export function TransactionModal({ onClose, onSubmit, onDelete, categoryNames, transaction, defaultType }: TransactionModalProps) {
     const isEditing = Boolean(transaction);
+    const initialType = transaction?.type ?? defaultType ?? 'expense';
 
-    const [formData, setFormData] = useState({
+    const [form, setForm] = useState({
         description: transaction?.description ?? '',
-        amount: transaction ? String(transaction.amount) : '',
-        type: (transaction?.type ?? 'expense') as TransactionType,
-        category: transaction?.category ?? '',
-        date: transaction?.date ?? todayKey()
+        amount: transaction ? toInputAmount(transaction.amount) : '',
+        type: initialType,
+        category: transaction?.category ?? categoryNames[initialType]?.[0] ?? '',
+        date: transaction?.date ?? todayKey(),
     });
-    const [error, setError] = useState('');
-    const [isVisible, setIsVisible] = useState(false);
+    const [errors, setErrors] = useState<Errors>({});
+    const [confirmingDelete, setConfirmingDelete] = useState(false);
 
-    useEffect(() => {
-        setIsVisible(true);
-    }, []);
-
-    const handleClose = () => {
-        setIsVisible(false);
-        setTimeout(onClose, 200);
+    const update = (patch: Partial<typeof form>) => {
+        setForm(prev => ({ ...prev, ...patch }));
+        setErrors(prev => {
+            const next = { ...prev };
+            for (const key of Object.keys(patch)) delete next[key as keyof Errors];
+            return next;
+        });
     };
 
-    const handleSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
-
-        const description = formData.description.trim();
-        const amount = parseFloat(formData.amount);
-
-        if (!description) return setError('Informe uma descrição.');
-        if (!formData.amount || Number.isNaN(amount) || amount <= 0) return setError('Informe um valor maior que zero.');
-        if (!formData.date) return setError('Informe uma data.');
-        if (!formData.category) return setError('Selecione uma categoria.');
-
-        setError('');
-        onSubmit({ ...formData, description, amount });
-    };
-
-    const getCategoryOptions = (): string[] => {
-        const options = categoryNames[formData.type] ?? [];
+    const categoryOptions = (() => {
+        const options = categoryNames[form.type] ?? [];
         // Keep the saved category selectable even if it was renamed or removed later
-        if (formData.category && !options.includes(formData.category)) {
-            return [formData.category, ...options];
-        }
-        return options;
+        return form.category && !options.includes(form.category) ? [form.category, ...options] : options;
+    })();
+
+    const changeType = (type: TransactionType) => {
+        const options = categoryNames[type] ?? [];
+        // The old category belongs to the previous type, so pick a valid one
+        update({ type, category: options.includes(form.category) ? form.category : (options[0] ?? '') });
     };
 
-    const handleTypeChange = (type: TransactionType) => {
-        const newCategories = categoryNames[type] ?? [];
+    const handleSubmit = (event: React.FormEvent) => {
+        event.preventDefault();
+        const description = form.description.trim();
+        const amount = parseAmount(form.amount);
 
-        setFormData(prev => ({
-            ...prev,
-            type,
-            // The old category belongs to the previous type, so pick a valid one
-            category: newCategories.includes(prev.category) ? prev.category : (newCategories[0] || '')
-        }));
+        const found: Errors = {};
+        if (!description) found.description = 'Dê um nome, como "Mercado" ou "Salário".';
+        if (!(amount > 0)) found.amount = 'Informe um valor maior que zero.';
+        if (!form.date) found.date = 'Escolha a data.';
+        if (!form.category) found.category = 'Escolha uma categoria.';
+        setErrors(found);
+        if (Object.keys(found).length > 0) return;
+
+        onSubmit({ ...form, description, amount: Math.round(amount * 100) / 100 });
     };
+
+    if (confirmingDelete && transaction && onDelete) {
+        return (
+            <Dialog
+                role="alertdialog"
+                title="Excluir movimentação?"
+                description={<>“{transaction.description}” sai do seu histórico e dos totais. Não dá para desfazer.</>}
+                onClose={() => setConfirmingDelete(false)}
+                footer={
+                    <>
+                        <button type="button" onClick={() => setConfirmingDelete(false)} className={buttonClass('secondary')}>
+                            Voltar
+                        </button>
+                        <button type="button" data-autofocus onClick={() => onDelete(transaction)} className={buttonClass('danger')}>
+                            Excluir
+                        </button>
+                    </>
+                }
+            />
+        );
+    }
 
     return (
-        <div
-            className={`fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 transition-opacity duration-200 ${isVisible ? 'opacity-100' : 'opacity-0'
-                }`}
-            onClick={handleClose}
+        <Dialog
+            title={isEditing ? 'Editar movimentação' : 'Nova movimentação'}
+            onClose={onClose}
+            footer={
+                <>
+                    {isEditing && onDelete && (
+                        <button type="button" onClick={() => setConfirmingDelete(true)} className={buttonClass('danger-ghost', 'sm:mr-auto')}>
+                            <Trash2 size={18} aria-hidden="true" /> Excluir
+                        </button>
+                    )}
+                    <button type="button" onClick={onClose} className={buttonClass('secondary')}>
+                        Cancelar
+                    </button>
+                    <button type="submit" form="transaction-form" className={buttonClass('primary')}>
+                        {isEditing ? 'Salvar alterações' : 'Salvar'}
+                    </button>
+                </>
+            }
         >
-            <Card
-                className={`w-full max-w-md transition-all duration-200 ${isVisible ? 'scale-100 opacity-100' : 'scale-95 opacity-0'
-                    }`}
-                onClick={(e) => e.stopPropagation()}
-            >
-                <CardHeader>
-                    <CardTitle className="text-lg md:text-xl">
-                        {isEditing ? 'Editar Movimentação' : 'Nova Movimentação'}
-                    </CardTitle>
-                </CardHeader>
-                <CardContent>
-                    <form onSubmit={handleSubmit} className="space-y-3 md:space-y-4">
-                        <div>
-                            <label className="text-xs md:text-sm font-medium mb-1 block">Tipo</label>
-                            <div className="grid grid-cols-3 gap-2">
+            <form id="transaction-form" onSubmit={handleSubmit} noValidate className="space-y-4">
+                <fieldset>
+                    <legend className="mb-1.5 text-sm font-medium">Tipo</legend>
+                    <div role="radiogroup" className="grid grid-cols-3 gap-2">
+                        {TYPE_OPTIONS.map(option => {
+                            const checked = form.type === option.type;
+                            return (
                                 <button
+                                    key={option.type}
                                     type="button"
-                                    onClick={() => handleTypeChange('income')}
-                                    className={`p-2 text-xs md:text-sm rounded border transition-all ${formData.type === 'income' ? 'bg-green-100 border-green-500 text-green-700 dark:bg-green-900/30 dark:border-green-700 scale-105' : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
+                                    role="radio"
+                                    aria-checked={checked}
+                                    onClick={() => changeType(option.type)}
+                                    className={cn(
+                                        'flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 rounded-card border px-1 py-2 text-sm font-medium transition-colors sm:flex-row sm:gap-2',
+                                        checked ? option.active : 'border-surface-border text-muted-ink hover:bg-canvas'
+                                    )}
                                 >
-                                    Entrada
+                                    <TypeIcon type={option.type} size="xs" className={cn(!checked && 'bg-transparent text-muted-ink')} />
+                                    <span className="truncate">{option.label}</span>
                                 </button>
-                                <button
-                                    type="button"
-                                    onClick={() => handleTypeChange('expense')}
-                                    className={`p-2 text-xs md:text-sm rounded border transition-all ${formData.type === 'expense' ? 'bg-red-100 border-red-500 text-red-700 dark:bg-red-900/30 dark:border-red-700 scale-105' : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
-                                >
-                                    Saída
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => handleTypeChange('investment')}
-                                    className={`p-2 text-xs md:text-sm rounded border transition-all ${formData.type === 'investment' ? 'bg-blue-100 border-blue-500 text-blue-700 dark:bg-blue-900/30 dark:border-blue-700 scale-105' : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
-                                >
-                                    Investimento
-                                </button>
-                            </div>
-                        </div>
+                            );
+                        })}
+                    </div>
+                </fieldset>
 
-                        <div className="space-y-2">
-                            <label className="text-xs md:text-sm font-medium">Descrição</label>
-                            <Input
-                                value={formData.description}
-                                onChange={e => setFormData({ ...formData, description: e.target.value })}
-                                placeholder="Ex: Salário, Aluguel, Compra de FIIs..."
-                                className="text-sm md:text-base"
-                            />
-                        </div>
+                <Field label="Valor" htmlFor="tx-amount">
+                    <div className="relative">
+                        <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-ink">R$</span>
+                        <input
+                            id="tx-amount"
+                            data-autofocus
+                            inputMode="decimal"
+                            autoComplete="off"
+                            value={form.amount}
+                            onChange={event => update({ amount: event.target.value })}
+                            placeholder="0,00"
+                            aria-invalid={Boolean(errors.amount)}
+                            aria-describedby={errors.amount ? 'tx-amount-error' : undefined}
+                            className={cn(INPUT_CLASS, 'h-14 pl-11 text-2xl font-semibold tabular-nums')}
+                        />
+                    </div>
+                    <FieldError id="tx-amount-error" message={errors.amount} />
+                </Field>
 
-                        <div className="grid grid-cols-2 gap-3 md:gap-4">
-                            <div className="space-y-2">
-                                <label className="text-xs md:text-sm font-medium">Valor (R$)</label>
-                                <Input
-                                    type="number"
-                                    step="0.01"
-                                    value={formData.amount}
-                                    onChange={e => setFormData({ ...formData, amount: e.target.value })}
-                                    placeholder="0.00"
-                                    className="text-sm md:text-base"
-                                />
-                            </div>
-                            <div className="space-y-2">
-                                <label className="text-xs md:text-sm font-medium">Data</label>
-                                <Input
-                                    type="date"
-                                    value={formData.date}
-                                    onChange={e => setFormData({ ...formData, date: e.target.value })}
-                                    className="text-sm md:text-base"
-                                />
-                            </div>
-                        </div>
+                <Field label="Descrição" htmlFor="tx-description">
+                    <input
+                        id="tx-description"
+                        value={form.description}
+                        onChange={event => update({ description: event.target.value })}
+                        placeholder="Ex.: Mercado, Salário, Tesouro Selic"
+                        autoComplete="off"
+                        enterKeyHint="next"
+                        aria-invalid={Boolean(errors.description)}
+                        aria-describedby={errors.description ? 'tx-description-error' : undefined}
+                        className={INPUT_CLASS}
+                    />
+                    <FieldError id="tx-description-error" message={errors.description} />
+                </Field>
 
-                        <div className="space-y-2 grid grid-cols-1">
-                            <label className="text-xs md:text-sm font-medium">Categoria</label>
-                            <Select
-                                value={formData.category}
-                                onValueChange={(value) => setFormData({ ...formData, category: value })}
+                <div className="grid grid-cols-1 gap-4 min-[400px]:grid-cols-2">
+                    <Field label="Categoria" htmlFor="tx-category">
+                        <div className="relative">
+                            <select
+                                id="tx-category"
+                                value={form.category}
+                                onChange={event => update({ category: event.target.value })}
+                                aria-invalid={Boolean(errors.category)}
+                                className={cn(INPUT_CLASS, 'appearance-none pr-10')}
                             >
-                                <SelectTrigger className='w-full text-sm md:text-base'>
-                                    <SelectValue placeholder="Selecione uma categoria" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {getCategoryOptions().map(cat => (
-                                        <SelectItem key={cat} value={cat} className="text-sm md:text-base">{cat}</SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
+                                {categoryOptions.length === 0 && <option value="">Nenhuma categoria</option>}
+                                {categoryOptions.map(name => (
+                                    <option key={name} value={name}>
+                                        {name}
+                                    </option>
+                                ))}
+                            </select>
+                            <ChevronDown size={18} aria-hidden="true" className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-muted-ink" />
                         </div>
+                        <FieldError message={errors.category} />
+                    </Field>
 
-                        {error && (
-                            <p className="text-xs text-red-600 dark:text-red-400">{error}</p>
-                        )}
+                    <Field label="Data" htmlFor="tx-date">
+                        <input
+                            id="tx-date"
+                            type="date"
+                            value={form.date}
+                            onChange={event => update({ date: event.target.value })}
+                            aria-invalid={Boolean(errors.date)}
+                            className={INPUT_CLASS}
+                        />
+                        <FieldError message={errors.date} />
+                    </Field>
+                </div>
+            </form>
+        </Dialog>
+    );
+}
 
-                        <div className="grid grid-cols-2 gap-2 pt-2 md:pt-4">
-                            <Button variant="outline" className="w-full text-xs md:text-sm" onClick={handleClose} type="button">Cancelar</Button>
-                            <Button className="w-full text-xs md:text-sm" type="submit">
-                                {isEditing ? 'Salvar alterações' : 'Salvar'}
-                            </Button>
-                        </div>
-                    </form>
-                </CardContent>
-            </Card>
-        </div>
+function FieldError({ id, message }: { id?: string; message?: string }) {
+    if (!message) return null;
+    return (
+        <p id={id} className="mt-1.5 text-sm text-danger">
+            {message}
+        </p>
     );
 }

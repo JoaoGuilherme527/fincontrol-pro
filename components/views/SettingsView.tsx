@@ -1,11 +1,13 @@
 'use client';
 
-import { useRef, useState } from 'react';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Download, Upload, Database, AlertTriangle, FileJson } from 'lucide-react';
+import { useRef, useState, type ReactNode } from 'react';
+import { Download, TriangleAlert, Upload } from 'lucide-react';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { buttonClass } from '@/components/Dialog';
+import { Panel } from '@/components/Panel';
 import { Transaction, Categories } from '@/lib/types';
 import { buildBackup, downloadBackup, parseBackup, mergeTransactions, mergeCategories, backupFileName } from '@/lib/backup';
+import { cn } from '@/lib/utils';
 
 type ImportMode = 'merge' | 'replace';
 
@@ -17,6 +19,13 @@ interface SettingsViewProps {
     notify: (message: string, type: 'success' | 'error' | 'info') => void;
 }
 
+const IMPORT_MODES: { value: ImportMode; title: string; text: string }[] = [
+    { value: 'merge', title: 'Juntar', text: 'Mantém o que já existe e adiciona o que vier no arquivo.' },
+    { value: 'replace', title: 'Substituir', text: 'Apaga os dados atuais e fica só com os do arquivo.' },
+];
+
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
 export function SettingsView({ transactions, categories, onImport, onClearData, notify }: SettingsViewProps) {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [importMode, setImportMode] = useState<ImportMode>('merge');
@@ -26,12 +35,12 @@ export function SettingsView({ transactions, categories, onImport, onClearData, 
 
     const handleExport = () => {
         if (transactions.length === 0) {
-            notify('Não há transações para exportar.', 'info');
+            notify('Ainda não há movimentações para exportar.', 'info');
             return;
         }
         try {
             downloadBackup(buildBackup(transactions, categories));
-            notify('Backup exportado com sucesso!', 'success');
+            notify('Backup baixado.', 'success');
         } catch {
             notify('Não foi possível gerar o arquivo de backup.', 'error');
         }
@@ -45,25 +54,23 @@ export function SettingsView({ transactions, categories, onImport, onClearData, 
 
         try {
             const parsed = parseBackup(await file.text());
-
-            const nextTransactions =
-                importMode === 'replace'
-                    ? parsed.transactions
-                    : mergeTransactions(transactions, parsed.transactions);
-
+            const replace = importMode === 'replace';
+            const nextTransactions = replace ? parsed.transactions : mergeTransactions(transactions, parsed.transactions);
             const nextCategories = parsed.categories
-                ? importMode === 'replace'
+                ? replace
                     ? parsed.categories
                     : mergeCategories(categories, parsed.categories)
                 : categories;
 
             await onImport(nextTransactions, nextCategories);
 
-            const added = nextTransactions.length - (importMode === 'replace' ? 0 : transactions.length);
+            const added = nextTransactions.length - (replace ? 0 : transactions.length);
             notify(
-                importMode === 'replace'
-                    ? `Dados substituídos: ${parsed.transactions.length} transações importadas.`
-                    : `${added} nova(s) transação(ões) importada(s).`,
+                replace
+                    ? `Dados substituídos: ${plural(parsed.transactions.length, 'movimentação importada', 'movimentações importadas')}.`
+                    : added > 0
+                      ? `${plural(added, 'movimentação nova importada', 'movimentações novas importadas')}.`
+                      : 'Nada novo no arquivo: tudo já estava na sua conta.',
                 'success'
             );
         } catch (error) {
@@ -82,138 +89,103 @@ export function SettingsView({ transactions, categories, onImport, onClearData, 
     };
 
     return (
-        <div className="space-y-6 max-w-3xl">
-            {/* DADOS */}
-            <Card>
-                <CardHeader className="border-b pb-3">
-                    <CardTitle className="flex items-center gap-2 text-base md:text-lg">
-                        <Database size={20} />
-                        Dados
-                    </CardTitle>
-                    <p className="text-xs md:text-sm text-slate-500 mt-1">
-                        Seus dados ficam salvos na nuvem, vinculados à sua conta Google, e podem ser acessados
-                        de qualquer dispositivo. Exporte um backup se quiser uma cópia em arquivo.
-                    </p>
-                </CardHeader>
+        <div className="max-w-3xl space-y-4">
+            <Panel className="p-5 md:p-6">
+                <h2 className="text-xl font-semibold">Seus dados</h2>
+                <p className="mt-1 text-muted-ink">Ficam na nuvem, ligados à sua conta Google. Você acessa de qualquer aparelho.</p>
+                <dl className="mt-5 grid grid-cols-2 gap-3">
+                    <Stat label="Movimentações" value={transactions.length} />
+                    <Stat label="Categorias" value={categoryCount} />
+                </dl>
+            </Panel>
 
-                <CardContent className="pt-4 space-y-6">
-                    {/* Resumo */}
-                    <div className="grid grid-cols-2 gap-3">
-                        <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3">
-                            <p className="text-xs text-slate-500">Transações salvas</p>
-                            <p className="text-xl font-bold">{transactions.length}</p>
-                        </div>
-                        <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3">
-                            <p className="text-xs text-slate-500">Categorias salvas</p>
-                            <p className="text-xl font-bold">{categoryCount}</p>
-                        </div>
-                    </div>
+            <Panel className="divide-y divide-surface-border">
+                <Section icon={<Download size={20} aria-hidden="true" />} title="Exportar" text="Baixe um arquivo com todas as movimentações e categorias, para guardar uma cópia.">
+                    <button type="button" onClick={handleExport} className={buttonClass('secondary', 'w-full sm:w-auto')}>
+                        <Download size={18} aria-hidden="true" /> Baixar backup
+                    </button>
+                    <p className="mt-2 truncate font-mono text-xs text-muted-ink">{backupFileName()}</p>
+                </Section>
 
-                    {/* Exportar */}
-                    <section className="space-y-2">
-                        <h3 className="text-sm font-semibold flex items-center gap-2">
-                            <Download size={16} /> Exportar
-                        </h3>
-                        <p className="text-xs text-slate-500">
-                            Baixa um arquivo <code className="font-mono">.json</code> com todas as transações e categorias.
-                        </p>
-                        <Button onClick={handleExport} className="gap-2 w-full sm:w-auto">
-                            <FileJson size={16} /> Baixar backup ({backupFileName()})
-                        </Button>
-                    </section>
-
-                    {/* Importar */}
-                    <section className="space-y-3 border-t border-slate-200 dark:border-slate-800 pt-4">
-                        <h3 className="text-sm font-semibold flex items-center gap-2">
-                            <Upload size={16} /> Importar
-                        </h3>
-                        <p className="text-xs text-slate-500">
-                            Selecione um arquivo de backup gerado por esta aba.
-                        </p>
-
-                        <div className="space-y-2">
-                            <label className="flex items-start gap-2 text-sm cursor-pointer">
-                                <input
-                                    type="radio"
-                                    name="import-mode"
-                                    value="merge"
-                                    checked={importMode === 'merge'}
-                                    onChange={() => setImportMode('merge')}
-                                    className="mt-1"
-                                />
-                                <span>
-                                    <span className="font-medium">Mesclar</span>
-                                    <span className="block text-xs text-slate-500">
-                                        Mantém o que já existe e adiciona o que vier no arquivo.
+                <Section icon={<Upload size={20} aria-hidden="true" />} title="Importar" text="Use um arquivo de backup baixado aqui.">
+                    <fieldset>
+                        <legend className="sr-only">Como importar</legend>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                            {IMPORT_MODES.map(mode => (
+                                <label
+                                    key={mode.value}
+                                    className={cn(
+                                        'flex cursor-pointer gap-3 rounded-card border p-4 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-3 has-[:focus-visible]:outline-brand',
+                                        importMode === mode.value ? 'border-brand bg-brand/[0.06]' : 'border-surface-border hover:bg-canvas'
+                                    )}
+                                >
+                                    <input
+                                        type="radio"
+                                        name="import-mode"
+                                        value={mode.value}
+                                        checked={importMode === mode.value}
+                                        onChange={() => setImportMode(mode.value)}
+                                        className="mt-1 size-4 shrink-0 accent-brand focus-visible:outline-none"
+                                    />
+                                    <span>
+                                        <span className="block font-medium">{mode.title}</span>
+                                        <span className="block text-sm text-muted-ink">{mode.text}</span>
                                     </span>
-                                </span>
-                            </label>
-
-                            <label className="flex items-start gap-2 text-sm cursor-pointer">
-                                <input
-                                    type="radio"
-                                    name="import-mode"
-                                    value="replace"
-                                    checked={importMode === 'replace'}
-                                    onChange={() => setImportMode('replace')}
-                                    className="mt-1"
-                                />
-                                <span>
-                                    <span className="font-medium">Substituir</span>
-                                    <span className="block text-xs text-slate-500">
-                                        Apaga os dados atuais e usa apenas os do arquivo.
-                                    </span>
-                                </span>
-                            </label>
+                                </label>
+                            ))}
                         </div>
+                    </fieldset>
+                    <input ref={fileInputRef} type="file" accept="application/json,.json" onChange={handleFileSelected} className="hidden" />
+                    <button type="button" onClick={() => fileInputRef.current?.click()} className={buttonClass('secondary', 'mt-3 w-full sm:w-auto')}>
+                        <Upload size={18} aria-hidden="true" /> Escolher arquivo
+                    </button>
+                </Section>
+            </Panel>
 
-                        <input
-                            ref={fileInputRef}
-                            type="file"
-                            accept="application/json,.json"
-                            onChange={handleFileSelected}
-                            className="hidden"
-                        />
-                        <Button
-                            variant="outline"
-                            onClick={() => fileInputRef.current?.click()}
-                            className="gap-2 w-full sm:w-auto"
-                        >
-                            <Upload size={16} /> Selecionar arquivo
-                        </Button>
-                    </section>
+            <Panel className="border-danger-border">
+                <Section
+                    icon={<TriangleAlert size={20} aria-hidden="true" />}
+                    tone="danger"
+                    title="Apagar tudo"
+                    text="Remove todas as movimentações e volta às categorias padrão. Não dá para desfazer, então baixe um backup antes."
+                >
+                    <button type="button" onClick={() => setConfirmingClear(true)} className={buttonClass('danger-ghost', 'w-full sm:w-auto')}>
+                        Apagar todos os dados
+                    </button>
+                </Section>
+            </Panel>
 
-                    {/* Zona de risco */}
-                    <section className="space-y-3 border-t border-slate-200 dark:border-slate-800 pt-4">
-                        <h3 className="text-sm font-semibold flex items-center gap-2 text-red-600 dark:text-red-400">
-                            <AlertTriangle size={16} /> Apagar tudo
-                        </h3>
-                        <p className="text-xs text-slate-500">
-                            Remove todas as transações e restaura as categorias padrão. Não há como desfazer —
-                            exporte um backup antes.
-                        </p>
-
-                        {confirmingClear ? (
-                            <div className="flex flex-col sm:flex-row gap-2">
-                                <Button variant="destructive" onClick={handleClear} className="gap-2">
-                                    Confirmar exclusão
-                                </Button>
-                                <Button variant="outline" onClick={() => setConfirmingClear(false)}>
-                                    Cancelar
-                                </Button>
-                            </div>
-                        ) : (
-                            <Button
-                                variant="outline"
-                                onClick={() => setConfirmingClear(true)}
-                                className="gap-2 w-full sm:w-auto text-red-600 dark:text-red-400 border-red-200 dark:border-red-900 hover:bg-red-50 dark:hover:bg-red-950"
-                            >
-                                <AlertTriangle size={16} /> Apagar todos os dados
-                            </Button>
-                        )}
-                    </section>
-                </CardContent>
-            </Card>
+            {confirmingClear && (
+                <ConfirmDialog
+                    title="Apagar todos os dados?"
+                    description={`${plural(transactions.length, 'movimentação', 'movimentações')} e suas categorias personalizadas serão apagadas da sua conta, em todos os aparelhos.`}
+                    confirmLabel="Apagar tudo"
+                    onConfirm={handleClear}
+                    onCancel={() => setConfirmingClear(false)}
+                />
+            )}
         </div>
+    );
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+    return (
+        <div className="rounded-card border border-surface-border bg-canvas/50 p-4">
+            <dt className="text-sm text-muted-ink">{label}</dt>
+            <dd className="mt-1 text-2xl font-bold tabular-nums">{value}</dd>
+        </div>
+    );
+}
+
+function Section({ icon, title, text, tone, children }: { icon: ReactNode; title: string; text: string; tone?: 'danger'; children: ReactNode }) {
+    return (
+        <section className="p-5 md:p-6">
+            <h3 className={cn('flex items-center gap-2 text-lg font-semibold', tone === 'danger' && 'text-danger')}>
+                {icon}
+                {title}
+            </h3>
+            <p className="mt-1 mb-4 text-muted-ink">{text}</p>
+            {children}
+        </section>
     );
 }

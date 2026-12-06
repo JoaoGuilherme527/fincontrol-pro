@@ -2,8 +2,7 @@
 
 import { useState } from 'react';
 import { CloudUpload } from 'lucide-react';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
+import { Dialog, buttonClass } from '@/components/Dialog';
 
 interface LocalImportModalProps {
     transactionCount: number;
@@ -12,6 +11,8 @@ interface LocalImportModalProps {
     onDismiss: () => void;
     onDiscard: () => void;
 }
+
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 /** Offered once after login when this browser still holds data from the localStorage-only version. */
 export function LocalImportModal({ transactionCount, categoryCount, onImport, onDismiss, onDiscard }: LocalImportModalProps) {
@@ -27,56 +28,59 @@ export function LocalImportModal({ transactionCount, categoryCount, onImport, on
         }
     };
 
-    return (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="local-import-title">
-            <Card className="w-full max-w-md">
-                <CardHeader>
-                    <CardTitle id="local-import-title" className="text-lg md:text-xl flex items-center gap-2">
-                        <CloudUpload size={20} /> Dados encontrados neste navegador
-                    </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                    <p className="text-sm text-slate-600 dark:text-slate-300">
-                        Encontramos{' '}
-                        {transactionCount > 0 && <span className="font-semibold">{transactionCount} transação(ões)</span>}
-                        {transactionCount > 0 && categoryCount > 0 && ' e '}
-                        {categoryCount > 0 && <span className="font-semibold">{categoryCount} categoria(s)</span>}
-                        {' '}salvas apenas neste navegador. Deseja importá-las para sua conta e acessá-las de qualquer dispositivo?
-                    </p>
-                    <p className="text-xs text-slate-500">
-                        Os dados são mesclados com os da sua conta, sem duplicar. Após importar, eles são removidos deste navegador.
-                    </p>
+    const found = [
+        transactionCount > 0 && plural(transactionCount, 'movimentação', 'movimentações'),
+        categoryCount > 0 && plural(categoryCount, 'categoria', 'categorias'),
+    ]
+        .filter(Boolean)
+        .join(' e ');
 
-                    {confirmingDiscard ? (
-                        <div className="space-y-2 pt-2">
-                            <p className="text-xs text-red-600 dark:text-red-400">
-                                Os dados locais serão apagados definitivamente. Continuar?
-                            </p>
-                            <div className="grid grid-cols-2 gap-2">
-                                <Button variant="outline" onClick={() => setConfirmingDiscard(false)}>Voltar</Button>
-                                <Button variant="destructive" onClick={onDiscard}>Sim, apagar</Button>
-                            </div>
-                        </div>
-                    ) : (
-                        <div className="flex flex-col gap-2 pt-2">
-                            <Button onClick={handleImport} disabled={busy} className="gap-2">
-                                <CloudUpload size={16} /> {busy ? 'Importando...' : 'Importar para minha conta'}
-                            </Button>
-                            <div className="grid grid-cols-2 gap-2">
-                                <Button variant="outline" onClick={onDismiss} disabled={busy}>Agora não</Button>
-                                <Button
-                                    variant="outline"
-                                    onClick={() => setConfirmingDiscard(true)}
-                                    disabled={busy}
-                                    className="text-red-600 dark:text-red-400"
-                                >
-                                    Descartar
-                                </Button>
-                            </div>
-                        </div>
-                    )}
-                </CardContent>
-            </Card>
-        </div>
+    if (confirmingDiscard) {
+        return (
+            <Dialog
+                role="alertdialog"
+                title="Apagar os dados deste navegador?"
+                description="Eles não foram para a sua conta e não dá para recuperar depois."
+                onClose={() => setConfirmingDiscard(false)}
+                footer={
+                    <>
+                        <button type="button" data-autofocus onClick={() => setConfirmingDiscard(false)} className={buttonClass('secondary')}>
+                            Voltar
+                        </button>
+                        <button type="button" onClick={onDiscard} className={buttonClass('danger')}>
+                            Apagar
+                        </button>
+                    </>
+                }
+            />
+        );
+    }
+
+    return (
+        <Dialog
+            role="alertdialog"
+            title="Encontramos dados neste navegador"
+            onClose={onDismiss}
+            footer={
+                <>
+                    <button type="button" onClick={() => setConfirmingDiscard(true)} disabled={busy} className={buttonClass('ghost', 'text-danger sm:mr-auto')}>
+                        Descartar
+                    </button>
+                    <button type="button" onClick={onDismiss} disabled={busy} className={buttonClass('secondary')}>
+                        Agora não
+                    </button>
+                    <button type="button" data-autofocus onClick={handleImport} disabled={busy} aria-busy={busy} className={buttonClass('primary')}>
+                        <CloudUpload size={18} aria-hidden="true" />
+                        {busy ? 'Importando…' : 'Levar para minha conta'}
+                    </button>
+                </>
+            }
+        >
+            <p className="leading-relaxed">
+                Da versão antiga do app, este navegador ainda guarda <strong className="font-semibold">{found}</strong>. Leve para sua conta
+                para ver em qualquer aparelho.
+            </p>
+            <p className="mt-3 text-sm leading-relaxed text-muted-ink">Nada é duplicado. Depois de importar, a cópia deste navegador é apagada.</p>
+        </Dialog>
     );
 }

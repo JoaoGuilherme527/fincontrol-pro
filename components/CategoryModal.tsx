@@ -1,97 +1,74 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Category, TransactionType } from '@/lib/types';
+import { useState } from 'react';
+import { Dialog, Field, INPUT_CLASS, buttonClass } from '@/components/Dialog';
+import { TYPE_LABEL_PLURAL } from '@/components/TypeIcon';
+import type { TransactionType } from '@/lib/types';
 
 interface CategoryModalProps {
-    isOpen: boolean;
+    mode: 'add' | 'edit';
+    type: TransactionType;
+    initialName?: string;
+    /** Names already used in this type, to avoid duplicates. */
+    existingNames: string[];
     onClose: () => void;
     onSubmit: (name: string) => void;
-    mode: 'add' | 'edit';
-    initialName?: string;
-    type: TransactionType;
 }
 
-export function CategoryModal({ isOpen, onClose, onSubmit, mode, initialName = '', type }: CategoryModalProps) {
+export function CategoryModal({ mode, type, initialName = '', existingNames, onClose, onSubmit }: CategoryModalProps) {
     const [name, setName] = useState(initialName);
-    const [isVisible, setIsVisible] = useState(false);
+    const [error, setError] = useState('');
 
-    useEffect(() => {
-        if (isOpen) {
-            setName(initialName);
-            setIsVisible(true);
-        } else {
-            setIsVisible(false);
-        }
-    }, [isOpen, initialName]);
-
-    if (!isOpen) return null;
-
-    const handleClose = () => {
-        setIsVisible(false);
-        setTimeout(onClose, 200);
-    };
-
-    const handleSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!name.trim()) return;
-
-        onSubmit(name.trim());
-        setName('');
-        handleClose();
-    };
-
-    const getTypeLabel = () => {
-        switch (type) {
-            case 'income': return 'Entrada';
-            case 'expense': return 'Saída';
-            case 'investment': return 'Investimento';
-        }
+    const handleSubmit = (event: React.FormEvent) => {
+        event.preventDefault();
+        const trimmed = name.trim();
+        if (!trimmed) return setError('Dê um nome para a categoria.');
+        const duplicate = existingNames.some(
+            existing => existing.toLocaleLowerCase('pt-BR') === trimmed.toLocaleLowerCase('pt-BR') && existing !== initialName
+        );
+        if (duplicate) return setError(`Já existe "${trimmed}" em ${TYPE_LABEL_PLURAL[type].toLowerCase()}.`);
+        onSubmit(trimmed);
     };
 
     return (
-        <div
-            className={`fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 transition-opacity duration-200 ${isVisible ? 'opacity-100' : 'opacity-0'
-                }`}
-            onClick={handleClose}
+        <Dialog
+            title={mode === 'add' ? 'Nova categoria' : 'Renomear categoria'}
+            description={`Em ${TYPE_LABEL_PLURAL[type].toLowerCase()}`}
+            onClose={onClose}
+            footer={
+                <>
+                    <button type="button" onClick={onClose} className={buttonClass('secondary')}>
+                        Cancelar
+                    </button>
+                    <button type="submit" form="category-form" className={buttonClass('primary')}>
+                        {mode === 'add' ? 'Criar categoria' : 'Salvar'}
+                    </button>
+                </>
+            }
         >
-            <Card
-                className={`w-full max-w-md transition-all duration-200 ${isVisible ? 'scale-100 opacity-100' : 'scale-95 opacity-0'
-                    }`}
-                onClick={(e) => e.stopPropagation()}
-            >
-                <CardHeader>
-                    <CardTitle className="text-lg md:text-xl">
-                        {mode === 'add' ? 'Adicionar' : 'Editar'} Categoria de {getTypeLabel()}
-                    </CardTitle>
-                </CardHeader>
-                <CardContent>
-                    <form onSubmit={handleSubmit} className="space-y-3 md:space-y-4">
-                        <div className="space-y-2">
-                            <label className="text-xs md:text-sm font-medium">Nome da Categoria</label>
-                            <Input
-                                value={name}
-                                onChange={e => setName(e.target.value)}
-                                placeholder="Ex: Alimentação, Transporte..."
-                                autoFocus
-                                className="text-sm md:text-base"
-                            />
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2 pt-2">
-                            <Button variant="outline" className="w-full text-xs md:text-sm" onClick={handleClose} type="button">
-                                Cancelar
-                            </Button>
-                            <Button className="w-full text-xs md:text-sm" type="submit">
-                                {mode === 'add' ? 'Adicionar' : 'Salvar'}
-                            </Button>
-                        </div>
-                    </form>
-                </CardContent>
-            </Card>
-        </div>
+            <form id="category-form" onSubmit={handleSubmit} noValidate>
+                <Field label="Nome" htmlFor="category-name">
+                    <input
+                        id="category-name"
+                        value={name}
+                        onChange={event => {
+                            setName(event.target.value);
+                            setError('');
+                        }}
+                        placeholder="Ex.: Mercado, Academia, Freela"
+                        autoComplete="off"
+                        maxLength={40}
+                        aria-invalid={Boolean(error)}
+                        aria-describedby={error ? 'category-name-error' : undefined}
+                        className={INPUT_CLASS}
+                    />
+                    {error && (
+                        <p id="category-name-error" className="mt-1.5 text-sm text-danger">
+                            {error}
+                        </p>
+                    )}
+                </Field>
+            </form>
+        </Dialog>
     );
 }

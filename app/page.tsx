@@ -1,29 +1,37 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { Plus, LayoutDashboard, ArrowRightLeft, TrendingUp, FolderKanban, Settings, LogOut, Loader2 } from 'lucide-react';
-import Image from 'next/image';
-import { Button } from '@/components/ui/button';
-import { NavButton } from '@/components/NavButton';
+import { AlertCircle } from 'lucide-react';
 import { TransactionModal } from '@/components/TransactionModal';
 import { DashboardView } from '@/components/views/DashboardView';
-import { TransactionsView } from '@/components/views/TransactionsView';
+import { TransactionsView, type TypeFilter } from '@/components/views/TransactionsView';
 import { InvestmentsView } from '@/components/views/InvestmentsView';
 import { CategoriesView } from '@/components/views/CategoriesView';
 import { SettingsView } from '@/components/views/SettingsView';
 import { TransactionFormValues } from '@/components/TransactionModal';
+import { PeriodPicker } from '@/components/PeriodSelector';
+import {
+  AccountCard,
+  DesktopHeader,
+  MobileHeader,
+  MobileNav,
+  NewTransactionFab,
+  Sidebar,
+  TAB_TITLES,
+  Tab,
+  ThemeSwitcher,
+} from '@/components/AppShell';
 import { useTransactions } from '@/hooks/useTransactions';
 import { useCategories, DEFAULT_CATEGORIES } from '@/hooks/useCategories';
 import { usePeriodFilter } from '@/hooks/usePeriodFilter';
 import { useToast } from '@/contexts/ToastContext';
-import { DEFAULT_PERIOD } from '@/lib/period';
-import { Transaction, Categories } from '@/lib/types';
+import { DEFAULT_PERIOD, filterTransactionsByPeriod, getPeriodRangeLabel } from '@/lib/period';
+import { Transaction, TransactionType, Categories } from '@/lib/types';
 import { LocalImportModal } from '@/components/LocalImportModal';
-import { useSession, signInWithGoogle, signOut } from '@/hooks/useAuth';
+import { useSession } from '@/hooks/useAuth';
+import { LoginScreen, SessionLoading } from '@/components/LoginScreen';
 import { readLocalData, clearLocalData, mergeTransactions, mergeCategories } from '@/lib/backup';
-
-type Tab = 'dashboard' | 'transactions' | 'investments' | 'categories' | 'settings';
 
 /** Session flag so "Agora não" stops the import prompt until the browser is reopened. */
 const IMPORT_DISMISSED_KEY = 'fincontrol-import-dismissed';
@@ -33,13 +41,7 @@ const countCategories = (c: Categories) => c.income.length + c.expense.length + 
 export default function Home() {
   const session = useSession();
 
-  if (session === undefined) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
-        <Loader2 className="animate-spin text-slate-400" size={32} aria-label="Carregando" />
-      </div>
-    );
-  }
+  if (session === undefined) return <SessionLoading />;
 
   if (!session) return <LoginScreen />;
 
@@ -47,43 +49,18 @@ export default function Home() {
   return <FinanceApp key={session.user.id} user={session.user} />;
 }
 
-function LoginScreen() {
-  const { showToast } = useToast();
-  const [busy, setBusy] = useState(false);
-
-  const handleLogin = async () => {
-    setBusy(true);
-    const { error } = await signInWithGoogle();
-    if (error) {
-      showToast('Não foi possível entrar com o Google.', 'error');
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-4">
-      <div className="w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center space-y-6">
-        <Image src="/logo.jpg" alt="FinControl Logo" width={72} height={72} className="mx-auto object-contain" />
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">FinControl Pro</h1>
-          <p className="text-sm text-slate-500 mt-1">Entre para acessar suas finanças de qualquer dispositivo.</p>
-        </div>
-        <Button onClick={handleLogin} disabled={busy} className="w-full gap-2">
-          {busy ? <Loader2 size={16} className="animate-spin" /> : null}
-          Entrar com Google
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 function FinanceApp({ user }: { user: User }) {
   const [activeTab, setActiveTab] = useState<Tab>('dashboard');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
+  /** Type preselected in the modal, e.g. "Registrar aporte" opens it as an investment. */
+  const [newTransactionType, setNewTransactionType] = useState<TransactionType | undefined>();
   const [period, setPeriod] = usePeriodFilter();
+  /** Type chip selected on the Transações tab (Investimentos → "Ver todos" opens it filtered). */
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
+  const scrolled = useScrolledPast(120);
 
-  const { transactions, loading: transactionsLoading, addTransaction, updateTransaction, deleteTransaction, replaceTransactions } = useTransactions(user.id);
+  const { transactions, loading: transactionsLoading, loadError, reload: reloadTransactions, addTransaction, updateTransaction, deleteTransaction, replaceTransactions } = useTransactions(user.id);
   const { categories, loading: categoriesLoading, addCategory, editCategory, deleteCategory, getCategoryNames, replaceCategories } = useCategories(user.id);
   const { showToast } = useToast();
 
@@ -141,12 +118,18 @@ function FinanceApp({ user }: { user: User }) {
   const handleSubmitTransaction = (values: TransactionFormValues) => {
     if (editingTransaction) {
       updateTransaction(editingTransaction.id, values);
-      showToast('Transação atualizada com sucesso!', 'success');
+      showToast('Movimentação atualizada.', 'success');
     } else {
       addTransaction(values);
-      showToast('Transação adicionada com sucesso!', 'success');
+      showToast('Movimentação registrada.', 'success');
     }
     closeTransactionModal();
+  };
+
+  const openNewTransaction = (type?: TransactionType) => {
+    setEditingTransaction(null);
+    setNewTransactionType(type);
+    setIsModalOpen(true);
   };
 
   const handleEditTransaction = (transaction: Transaction) => {
@@ -154,24 +137,25 @@ function FinanceApp({ user }: { user: User }) {
     setIsModalOpen(true);
   };
 
-  const handleDeleteTransaction = (id: number) => {
-    deleteTransaction(id);
-    showToast('Transação excluída', 'info');
+  const handleDeleteTransaction = (transaction: Transaction) => {
+    deleteTransaction(transaction.id);
+    showToast(`“${transaction.description}” excluída.`, 'info');
+    closeTransactionModal();
   };
 
   const handleAddCategory = (type: 'income' | 'expense' | 'investment', name: string) => {
     addCategory(type, name);
-    showToast(`Categoria "${name}" adicionada!`, 'success');
+    showToast(`Categoria “${name}” criada.`, 'success');
   };
 
   const handleEditCategory = (type: 'income' | 'expense' | 'investment', id: string, newName: string) => {
     editCategory(type, id, newName);
-    showToast('Categoria atualizada!', 'success');
+    showToast('Categoria renomeada.', 'success');
   };
 
   const handleDeleteCategory = (type: 'income' | 'expense' | 'investment', id: string) => {
     deleteCategory(type, id);
-    showToast('Categoria excluída', 'info');
+    showToast('Categoria excluída.', 'info');
   };
 
   // Errors propagate to SettingsView, which reports them.
@@ -180,171 +164,118 @@ function FinanceApp({ user }: { user: User }) {
     await replaceTransactions(importedTransactions);
   };
 
+  const periodTransactions = useMemo(() => filterTransactionsByPeriod(transactions, period), [transactions, period]);
+
+  // Tabs where registering a transaction makes sense
+  const canAddTransaction = activeTab !== 'categories' && activeTab !== 'settings';
+
+  // "N" opens a new transaction, like the hint on the desktop button.
+  useEffect(() => {
+    if (!canAddTransaction || isModalOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'n' || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement;
+      if (target.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return;
+      event.preventDefault();
+      openNewTransaction();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canAddTransaction, isModalOpen]);
+
+  const navigate = (tab: Tab, filter: TypeFilter = 'all') => {
+    setActiveTab(tab);
+    if (tab === 'transactions') setTypeFilter(filter);
+    window.scrollTo({ top: 0 });
+  };
+
   const handleClearData = async () => {
     await replaceTransactions([]);
     await replaceCategories(DEFAULT_CATEGORIES);
     setPeriod(DEFAULT_PERIOD);
   };
 
+  const title = TAB_TITLES[activeTab];
+  const isDashboard = activeTab === 'dashboard';
+
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col md:flex-row font-sans pb-20 md:pb-0">
+    <div className="relative min-h-dvh bg-canvas text-canvas-foreground md:flex">
+      {/* Static backdrop for the glass: soft brand-blue glow and a neutral one. No type colors. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 bg-[radial-gradient(50rem_35rem_at_0%_0%,color-mix(in_oklab,var(--brand)_14%,transparent),transparent_70%),radial-gradient(45rem_35rem_at_100%_100%,color-mix(in_oklab,var(--canvas-foreground)_5%,transparent),transparent_70%)]"
+      />
 
-      {/* SIDEBAR - Desktop */}
-      <aside className="hidden md:flex md:w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 shrink-0 md:h-screen md:sticky md:top-0 flex-col">
-        <div className="p-4 md:p-6 flex items-center gap-2 font-bold text-lg md:text-xl">
-          <Image
-            src="/logo.jpg"
-            alt="FinControl Logo"
-            width={48}
-            height={48}
-            className="w-12 h-12 md:w-14 md:h-14 object-contain"
-          />
-          <span>FinControl</span>
-        </div>
+      <Sidebar active={activeTab} onNavigate={navigate} user={user} />
 
-        <nav className="px-4 space-y-2 flex-1">
-          <NavButton
-            active={activeTab === 'dashboard'}
-            onClick={() => setActiveTab('dashboard')}
-            icon={<LayoutDashboard size={20} />}
-            label="Visão Geral"
-          />
-          <NavButton
-            active={activeTab === 'transactions'}
-            onClick={() => setActiveTab('transactions')}
-            icon={<ArrowRightLeft size={20} />}
-            label="Transações"
-          />
-          <NavButton
-            active={activeTab === 'investments'}
-            onClick={() => setActiveTab('investments')}
-            icon={<TrendingUp size={20} />}
-            label="Investimentos"
-          />
-          <NavButton
-            active={activeTab === 'categories'}
-            onClick={() => setActiveTab('categories')}
-            icon={<FolderKanban size={20} />}
-            label="Categorias"
-          />
-          <NavButton
-            active={activeTab === 'settings'}
-            onClick={() => setActiveTab('settings')}
-            icon={<Settings size={20} />}
-            label="Configurações"
-          />
-        </nav>
+      <main className="relative min-w-0 flex-1 px-4 pt-3 pb-40 md:p-4 md:pl-4 lg:pr-6">
+        <MobileHeader
+          title={title}
+          user={user}
+          onAccount={() => navigate('settings')}
+          accessory={isDashboard && scrolled ? (
+            <span className="shrink-0 rounded-full bg-canvas px-3 py-2 text-sm text-muted-ink tabular-nums animate-in fade-in duration-200">
+              {getPeriodRangeLabel(period, true)}
+            </span>
+          ) : null}
+        />
 
-        <div className="p-4 border-t border-slate-200 dark:border-slate-800">
-          <AccountBadge user={user} />
-        </div>
-      </aside>
-
-      {/* BOTTOM TAB BAR - Mobile */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 z-40 safe-area-pb">
-        <div className="grid grid-cols-5 gap-1 px-2 py-2">
-          <button
-            onClick={() => setActiveTab('dashboard')}
-            className={`flex flex-col items-center justify-center py-2 px-1 rounded-lg transition-colors ${activeTab === 'dashboard'
-              ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white'
-              : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-              }`}
-          >
-            <LayoutDashboard size={20} />
-            <span className="text-xs mt-1 font-medium">Visão Geral</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('transactions')}
-            className={`flex flex-col items-center justify-center py-2 px-1 rounded-lg transition-colors ${activeTab === 'transactions'
-              ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white'
-              : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-              }`}
-          >
-            <ArrowRightLeft size={20} />
-            <span className="text-xs mt-1 font-medium">Transações</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('investments')}
-            className={`flex flex-col items-center justify-center py-2 px-1 rounded-lg transition-colors ${activeTab === 'investments'
-              ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white'
-              : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-              }`}
-          >
-            <TrendingUp size={20} />
-            <span className="text-xs mt-1 font-medium">Investimentos</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('categories')}
-            className={`flex flex-col items-center justify-center py-2 px-1 rounded-lg transition-colors ${activeTab === 'categories'
-              ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white'
-              : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-              }`}
-          >
-            <FolderKanban size={20} />
-            <span className="text-xs mt-1 font-medium">Categorias</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('settings')}
-            className={`flex flex-col items-center justify-center py-2 px-1 rounded-lg transition-colors ${activeTab === 'settings'
-              ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white'
-              : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-              }`}
-          >
-            <Settings size={20} />
-            <span className="text-xs mt-1 font-medium">Config.</span>
-          </button>
-        </div>
-      </nav>
-
-      {/* MAIN CONTENT */}
-      <main className="flex-1 p-4 md:p-8 overflow-y-auto md:ml-0">
-        <header className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 md:gap-4 mb-6 md:mb-8">
-          <div>
-            <h1 className="text-xl sm:text-2xl md:text-3xl font-bold">
-              {activeTab === 'dashboard' && 'Dashboard Financeiro'}
-              {activeTab === 'transactions' && 'Todas Transações'}
-              {activeTab === 'investments' && 'Carteira de Investimentos'}
-              {activeTab === 'categories' && 'Gerenciar Categorias'}
-              {activeTab === 'settings' && 'Configurações'}
-            </h1>
-            <p className="text-slate-500 text-xs sm:text-sm md:text-base">
-              {activeTab === 'dashboard' && 'Organize o que você ganha, gasta e investe.'}
-              {activeTab === 'transactions' && 'Visualize e gerencie todas as suas movimentações.'}
-              {activeTab === 'investments' && 'Acompanhe seus investimentos.'}
-              {activeTab === 'categories' && 'Personalize suas categorias financeiras.'}
-              {activeTab === 'settings' && 'Gerencie sua conta e seus dados.'}
-            </p>
-          </div>
-          {activeTab !== 'categories' && activeTab !== 'settings' && (
-            <Button onClick={() => { setEditingTransaction(null); setIsModalOpen(true); }} className="gap-2 w-full sm:w-auto">
-              <Plus size={16} /> Nova Movimentação
-            </Button>
+        <DesktopHeader title={title} onNewTransaction={canAddTransaction ? () => openNewTransaction() : undefined}>
+          {isDashboard && (
+            <PeriodPicker period={period} onChange={setPeriod} count={periodTransactions.length} className="max-w-md" />
           )}
-        </header>
+        </DesktopHeader>
 
-        {activeTab === 'dashboard' && (
-          <DashboardView transactions={transactions} period={period} onPeriodChange={setPeriod} />
+        {loadError && (
+          <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-card border border-danger-border bg-danger-soft px-4 py-3 text-danger">
+            <AlertCircle size={20} className="shrink-0" aria-hidden="true" />
+            <p className="flex-1">Não conseguimos carregar seus dados.</p>
+            <button type="button" onClick={() => reloadTransactions()} className="rounded-chip px-3 py-1.5 font-semibold underline underline-offset-4 hover:no-underline">
+              Tentar de novo
+            </button>
+          </div>
+        )}
+
+        {/* Tab content fades and rises 8px when switching */}
+        <div key={activeTab} className="animate-in fade-in slide-in-from-bottom-2 duration-200 motion-reduce:animate-none">
+        {isDashboard && (
+          <DashboardView
+            transactions={transactions}
+            periodTransactions={periodTransactions}
+            loading={transactionsLoading}
+            period={period}
+            onPeriodChange={setPeriod}
+            onNewTransaction={openNewTransaction}
+            onEditTransaction={handleEditTransaction}
+            onSeeAllTransactions={() => navigate('transactions')}
+          />
         )}
 
         {activeTab === 'transactions' && (
           <TransactionsView
             transactions={transactions}
+            loading={transactionsLoading}
+            typeFilter={typeFilter}
+            onTypeFilterChange={setTypeFilter}
             onEdit={handleEditTransaction}
-            onDelete={handleDeleteTransaction}
+            onNewTransaction={openNewTransaction}
           />
         )}
 
         {activeTab === 'investments' && (
-          <InvestmentsView transactions={transactions.filter(t => t.type === 'investment')} />
+          <InvestmentsView
+            transactions={transactions}
+            loading={transactionsLoading}
+            onNewInvestment={() => openNewTransaction('investment')}
+            onEdit={handleEditTransaction}
+            onSeeAll={() => navigate('transactions', 'investment')}
+          />
         )}
 
         {activeTab === 'categories' && (
           <CategoriesView
             categories={categories}
+            transactions={transactions}
             onAddCategory={handleAddCategory}
             onEditCategory={handleEditCategory}
             onDeleteCategory={handleDeleteCategory}
@@ -352,30 +283,35 @@ function FinanceApp({ user }: { user: User }) {
         )}
 
         {activeTab === 'settings' && (
-          <div className="md:hidden mb-6 max-w-3xl rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-            <AccountBadge user={user} />
-          </div>
+          <>
+            {/* On mobile the sidebar is hidden, so account and theme live here */}
+            <div className="mb-4 max-w-3xl space-y-3 md:hidden">
+              <AccountCard user={user} className="bg-surface" />
+              <ThemeSwitcher className="bg-surface" />
+            </div>
+            <SettingsView
+              transactions={transactions}
+              categories={categories}
+              onImport={handleImportData}
+              onClearData={handleClearData}
+              notify={showToast}
+            />
+          </>
         )}
-
-        {activeTab === 'settings' && (
-          <SettingsView
-            transactions={transactions}
-            categories={categories}
-            onImport={handleImportData}
-            onClearData={handleClearData}
-            notify={showToast}
-          />
-        )}
-
+        </div>
       </main>
 
-      {/* MODAL DE ADIÇÃO / EDIÇÃO */}
-      {isModalOpen && (
+      {canAddTransaction && <NewTransactionFab onClick={() => openNewTransaction()} />}
+      <MobileNav active={activeTab} onNavigate={navigate} />
+
+            {isModalOpen && (
         <TransactionModal
-          key={editingTransaction?.id ?? 'new'}
+          key={editingTransaction?.id ?? `new-${newTransactionType ?? ''}`}
           transaction={editingTransaction}
+          defaultType={newTransactionType}
           onClose={closeTransactionModal}
           onSubmit={handleSubmitTransaction}
+          onDelete={handleDeleteTransaction}
           categoryNames={categoryNames}
         />
       )}
@@ -393,25 +329,14 @@ function FinanceApp({ user }: { user: User }) {
   );
 }
 
-function AccountBadge({ user }: { user: User }) {
-  const name = user.user_metadata?.full_name ?? user.email;
-  const avatar = user.user_metadata?.avatar_url as string | undefined;
-
-  return (
-    <div className="flex items-center gap-3">
-      {avatar ? (
-        // eslint-disable-next-line @next/next/no-img-element -- external Google avatar, no optimization needed
-        <img src={avatar} alt="" referrerPolicy="no-referrer" className="w-9 h-9 rounded-full shrink-0" />
-      ) : (
-        <div className="w-9 h-9 rounded-full shrink-0 bg-slate-200 dark:bg-slate-700" />
-      )}
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium truncate">{name}</p>
-        <p className="text-xs text-slate-500 truncate">{user.email}</p>
-      </div>
-      <Button variant="ghost" size="icon" onClick={() => signOut()} aria-label="Sair" title="Sair">
-        <LogOut size={18} />
-      </Button>
-    </div>
-  );
+/** True once the window has scrolled past `offset` pixels. */
+function useScrolledPast(offset: number): boolean {
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const update = () => setScrolled(window.scrollY > offset);
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    return () => window.removeEventListener('scroll', update);
+  }, [offset]);
+  return scrolled;
 }

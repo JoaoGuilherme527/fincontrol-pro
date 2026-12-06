@@ -1,164 +1,164 @@
 'use client';
 
-import { useState } from 'react';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Pencil, Trash2, Plus } from 'lucide-react';
-import { TransactionType, Category } from '@/lib/types';
+import { useMemo, useState } from 'react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { CategoryModal } from '@/components/CategoryModal';
-import { DeleteConfirmModal } from '@/components/DeleteConfirmModal';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { buttonClass } from '@/components/Dialog';
+import { Panel } from '@/components/Panel';
+import { TYPE_LABEL_PLURAL, TypeIcon } from '@/components/TypeIcon';
+import type { Categories, Category, Transaction, TransactionType } from '@/lib/types';
+import { cn } from '@/lib/utils';
 
 interface CategoriesViewProps {
-    categories: {
-        income: Category[];
-        expense: Category[];
-        investment: Category[];
-    };
+    categories: Categories;
+    transactions: Transaction[];
     onAddCategory: (type: TransactionType, name: string) => void;
     onEditCategory: (type: TransactionType, id: string, newName: string) => void;
     onDeleteCategory: (type: TransactionType, id: string) => void;
 }
 
-export function CategoriesView({ categories, onAddCategory, onEditCategory, onDeleteCategory }: CategoriesViewProps) {
+const TYPES: TransactionType[] = ['expense', 'income', 'investment'];
+
+const ACTIVE_TAB: Record<TransactionType, string> = {
+    income: 'border-income-border bg-income-soft text-income',
+    expense: 'border-expense-border bg-expense-soft text-expense',
+    investment: 'border-investment-border bg-investment-soft text-investment',
+};
+
+type ModalState = { kind: 'add' } | { kind: 'edit'; category: Category } | { kind: 'delete'; category: Category } | null;
+
+export function CategoriesView({ categories, transactions, onAddCategory, onEditCategory, onDeleteCategory }: CategoriesViewProps) {
     const [activeType, setActiveType] = useState<TransactionType>('expense');
-    const [modal, setModal] = useState<{ isOpen: boolean; mode: 'add' | 'edit'; type: TransactionType; category?: Category }>({
-        isOpen: false,
-        mode: 'add',
-        type: 'expense',
-    });
-    const [deleteModal, setDeleteModal] = useState<{ isOpen: boolean; type: TransactionType; category: Category | null }>({
-        isOpen: false,
-        type: 'expense',
-        category: null,
-    });
+    const [modal, setModal] = useState<ModalState>(null);
 
-    const handleAddClick = (type: TransactionType) => {
-        setModal({ isOpen: true, mode: 'add', type });
-    };
-
-    const handleEditClick = (type: TransactionType, category: Category) => {
-        setModal({ isOpen: true, mode: 'edit', type, category });
-    };
-
-    const handleDeleteClick = (type: TransactionType, category: Category) => {
-        setDeleteModal({ isOpen: true, type, category });
-    };
-
-    const handleModalSubmit = (name: string) => {
-        if (modal.mode === 'add') {
-            onAddCategory(modal.type, name);
-        } else if (modal.category) {
-            onEditCategory(modal.type, modal.category.id, name);
+    // How many transactions use each category, so people know what a rename or delete touches
+    const usage = useMemo(() => {
+        const counts = new Map<string, number>();
+        for (const t of transactions) {
+            const key = `${t.type}:${t.category}`;
+            counts.set(key, (counts.get(key) ?? 0) + 1);
         }
-    };
+        return counts;
+    }, [transactions]);
 
-    const handleConfirmDelete = () => {
-        if (deleteModal.category) {
-            onDeleteCategory(deleteModal.type, deleteModal.category.id);
-            setDeleteModal({ isOpen: false, type: 'expense', category: null });
-        }
-    };
-
-    const getTypeLabel = (type: TransactionType) => {
-        switch (type) {
-            case 'income': return 'Entradas';
-            case 'expense': return 'Saídas';
-            case 'investment': return 'Investimentos';
-        }
-    };
-
-    const getTypeBadgeVariant = (type: TransactionType) => {
-        return type as any;
-    };
+    const list = categories[activeType];
+    const countOf = (category: Category) => usage.get(`${activeType}:${category.name}`) ?? 0;
+    const close = () => setModal(null);
 
     return (
-        <>
-            <div className="space-y-6">
-                {/* Type Tabs */}
-                <div className="flex gap-2 flex-wrap">
-                    {(['expense', 'income', 'investment'] as TransactionType[]).map(type => (
-                        <Button
+        <div className="space-y-4">
+            <div role="tablist" aria-label="Tipo de categoria" className="grid grid-cols-3 gap-2 md:inline-grid md:w-auto">
+                {TYPES.map(type => {
+                    const active = type === activeType;
+                    return (
+                        <button
                             key={type}
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
                             onClick={() => setActiveType(type)}
-                            variant={activeType === type ? 'default' : 'outline'}
-                            className="gap-2"
+                            className={cn(
+                                'flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-card border px-2 py-2 text-sm font-medium transition-colors md:min-h-12 md:flex-row md:gap-2 md:px-4',
+                                active ? ACTIVE_TAB[type] : 'border-surface-border bg-surface text-muted-ink hover:text-canvas-foreground'
+                            )}
                         >
-                            {getTypeLabel(type)}
-                        </Button>
-                    ))}
-                </div>
-
-                {/* Category List */}
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between">
-                        <CardTitle>Categorias de {getTypeLabel(activeType)}</CardTitle>
-                        <Button onClick={() => handleAddClick(activeType)} className="gap-2">
-                            <Plus size={16} /> Nova Categoria
-                        </Button>
-                    </CardHeader>
-                    <CardContent>
-                        {categories[activeType].length === 0 ? (
-                            <p className="text-slate-500 text-center py-8">Nenhuma categoria cadastrada ainda.</p>
-                        ) : (
-                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                                {categories[activeType].map(category => (
-                                    <div
-                                        key={category.id}
-                                        className="flex items-center justify-between p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 hover:shadow-sm transition-shadow"
-                                    >
-                                        <div className="flex items-center gap-2 flex-1">
-                                            <Badge variant={getTypeBadgeVariant(category.type)}>
-                                                {category.name}
-                                            </Badge>
-                                        </div>
-                                        <div className="flex items-center gap-1">
-                                            <button
-                                                onClick={() => handleEditClick(activeType, category)}
-                                                className="p-1.5 text-slate-400 hover:text-blue-500 transition-colors rounded-md hover:bg-blue-50 dark:hover:bg-blue-900/20"
-                                            >
-                                                <Pencil size={14} />
-                                            </button>
-                                            <button
-                                                onClick={() => handleDeleteClick(activeType, category)}
-                                                className="p-1.5 text-slate-400 hover:text-red-500 transition-colors rounded-md hover:bg-red-50 dark:hover:bg-red-900/20"
-                                            >
-                                                <Trash2 size={14} />
-                                            </button>
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
-                    </CardContent>
-                </Card>
-
-                {/* Info Card */}
-                <Card className="bg-blue-50 dark:bg-blue-900/10 border-blue-100 dark:border-blue-900">
-                    <CardContent className="pt-6">
-                        <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                            💡 <strong>Dica:</strong> Organize suas finanças criando categorias personalizadas.
-                            As categorias ajudam você a entender melhor para onde seu dinheiro está indo e de onde está vindo.
-                        </p>
-                    </CardContent>
-                </Card>
+                            <TypeIcon type={type} size="xs" className={cn(!active && 'bg-transparent text-muted-ink')} />
+                            <span className="truncate">{TYPE_LABEL_PLURAL[type]}</span>
+                            <span className="text-xs opacity-70 tabular-nums md:text-sm">{categories[type].length}</span>
+                        </button>
+                    );
+                })}
             </div>
 
-            <CategoryModal
-                isOpen={modal.isOpen}
-                onClose={() => setModal({ ...modal, isOpen: false })}
-                onSubmit={handleModalSubmit}
-                mode={modal.mode}
-                type={modal.type}
-                initialName={modal.category?.name}
-            />
+            <Panel role="tabpanel" className="p-4 md:p-6">
+                <header className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                        <h2 className="text-xl font-semibold">{TYPE_LABEL_PLURAL[activeType]}</h2>
+                        <p className="text-sm text-muted-ink">
+                            {list.length} {list.length === 1 ? 'categoria' : 'categorias'}
+                        </p>
+                    </div>
+                    <button type="button" onClick={() => setModal({ kind: 'add' })} className={buttonClass('primary')}>
+                        <Plus size={18} aria-hidden="true" />
+                        <span>
+                            Nova<span className="max-sm:hidden"> categoria</span>
+                        </span>
+                    </button>
+                </header>
 
-            <DeleteConfirmModal
-                isOpen={deleteModal.isOpen}
-                onConfirm={handleConfirmDelete}
-                onCancel={() => setDeleteModal({ ...deleteModal, isOpen: false })}
-                transactionDescription={`categoria "${deleteModal.category?.name || ''}"`}
-            />
-        </>
+                {list.length === 0 ? (
+                    <p className="py-12 text-center text-muted-ink">Nenhuma categoria aqui. Crie a primeira.</p>
+                ) : (
+                    <ul className="mt-4 grid grid-cols-1 gap-x-6 divide-y divide-surface-border md:grid-cols-2 md:divide-y-0 xl:grid-cols-3">
+                        {list.map(category => {
+                            const count = countOf(category);
+                            return (
+                                <li key={category.id} className="flex min-h-14 items-center gap-3 py-1.5 md:border-b md:border-surface-border">
+                                    <div className="min-w-0 flex-1">
+                                        <p className="truncate font-medium">{category.name}</p>
+                                        <p className="text-sm text-muted-ink">
+                                            {count === 0 ? 'Sem movimentações' : `${count} ${count === 1 ? 'movimentação' : 'movimentações'}`}
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setModal({ kind: 'edit', category })}
+                                        aria-label={`Renomear ${category.name}`}
+                                        className="grid size-11 shrink-0 place-items-center rounded-card text-muted-ink transition-colors hover:bg-canvas-foreground/[0.05] hover:text-canvas-foreground"
+                                    >
+                                        <Pencil size={18} />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setModal({ kind: 'delete', category })}
+                                        aria-label={`Excluir ${category.name}`}
+                                        className="grid size-11 shrink-0 place-items-center rounded-card text-muted-ink transition-colors hover:bg-danger-soft hover:text-danger"
+                                    >
+                                        <Trash2 size={18} />
+                                    </button>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                )}
+            </Panel>
+
+            <p className="px-1 text-sm text-muted-ink">
+                Renomear ou excluir uma categoria não muda as movimentações já registradas: elas mantêm o nome que tinham.
+            </p>
+
+            {(modal?.kind === 'add' || modal?.kind === 'edit') && (
+                <CategoryModal
+                    mode={modal.kind}
+                    type={activeType}
+                    initialName={modal.kind === 'edit' ? modal.category.name : ''}
+                    existingNames={list.map(c => c.name)}
+                    onClose={close}
+                    onSubmit={name => {
+                        if (modal.kind === 'add') onAddCategory(activeType, name);
+                        else onEditCategory(activeType, modal.category.id, name);
+                        close();
+                    }}
+                />
+            )}
+
+            {modal?.kind === 'delete' && (
+                <ConfirmDialog
+                    title={`Excluir “${modal.category.name}”?`}
+                    description={
+                        countOf(modal.category) > 0
+                            ? `As ${countOf(modal.category)} movimentações com essa categoria continuam no histórico, só a opção some da lista.`
+                            : 'Ela some da lista de categorias.'
+                    }
+                    confirmLabel="Excluir categoria"
+                    onConfirm={() => {
+                        onDeleteCategory(activeType, modal.category.id);
+                        close();
+                    }}
+                    onCancel={close}
+                />
+            )}
+        </div>
     );
 }

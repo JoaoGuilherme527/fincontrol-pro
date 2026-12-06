@@ -12,13 +12,14 @@ const sortTransactions = (list: Transaction[]) =>
 export function useTransactions(userId: string) {
     const [transactions, setTransactions] = useState<Transaction[]>([]);
     const [loading, setLoading] = useState(true);
+    /** The last load failed; the screen shows an inline alert with a retry. */
+    const [loadError, setLoadError] = useState(false);
     const { showToast } = useToast();
 
     const reload = useCallback(async () => {
         const { data, error } = await supabase.from('transactions').select(COLUMNS);
-        if (error) {
-            showToast('Não foi possível carregar as transações.', 'error');
-        } else {
+        setLoadError(Boolean(error));
+        if (!error) {
             // numeric columns may come back as strings
             setTransactions(sortTransactions(data.map(t => ({ ...t, amount: Number(t.amount) }))));
         }
@@ -82,6 +83,8 @@ export function useTransactions(userId: string) {
     return {
         transactions,
         loading,
+        loadError,
+        reload,
         totals,
         finalBalance,
         addTransaction,
